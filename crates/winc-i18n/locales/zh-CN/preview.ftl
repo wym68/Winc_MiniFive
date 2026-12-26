@@ -164,6 +164,10 @@ latex-rc-confirm-button = 运行
 latex-rc-skipped = 未运行 latexmkrc
 latex-rc-skipped-tip = 项目中的 latexmkrc 没有运行，其中的设置未生效；点击选择是否运行
 latex-rc-run = 运行项目中的 latexmkrc…
+synctex-missing = PDF 旁边没有可读的 SyncTeX 文件，编译时请加上 -synctex=1
+synctex-no-pdf = 打开的 PDF 都不是由这个文件编译的
+synctex-no-place = 这一行在 PDF 中没有对应的内容
+synctex-no-source = 找不到此处对应的源码
 
 ## 输入 / 呼出的写作命令
 

@@ -142,6 +142,7 @@ impl App {
                 markdown: preview::markdown::MarkdownPreview::default(),
                 pdf: preview::pdf::PdfPreview::default(),
                 latex: preview::latex::LatexBuilds::default(),
+                synctex: Default::default(),
                 pages: Default::default(),
                 split_share: None,
             },

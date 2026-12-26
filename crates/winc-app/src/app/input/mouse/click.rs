@@ -711,7 +711,13 @@ impl App {
             Target::LatexStatus => self.open_latex_problems(),
             Target::LatexProblem(line) => self.go_to_latex_problem_line(line),
             Target::LatexSource => {
-                self.latex_source_at(x, y);
+                self.set_focus(Focus::Editor);
+                // 独立的 PDF 标签要双击：同一窗格中单击即切换时，第二下会落在源码上。
+                if self.latex_pdf().is_some() {
+                    self.latex_source_at(x, y);
+                } else if self.click_count(x, y) == 2 {
+                    self.synctex_from_pdf(x, y);
+                }
             }
             Target::Tab(index, true) => {
                 self.pointer.close_pressed = self.editor.documents.get(index).map(|d| d.id);

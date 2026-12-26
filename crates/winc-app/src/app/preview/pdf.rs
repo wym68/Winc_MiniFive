@@ -264,6 +264,9 @@ pub(crate) struct PdfPreview {
     place: Option<Place>,
     /// 打开文档后待恢复的阅读位置，首次排版时生效。
     restore: Option<Place>,
+    /// 从源码跳来时要显示的位置：文件、页（从 0 起）、离页顶的距离（bp）。该文件打开并排版后
+    /// 生效，优先于 `restore`；`reset` 时保留，因为切换标签时先记下位置再重新打开。
+    pub(in crate::app) goto: Option<(PathBuf, usize, f32)>,
     /// 本次运行中预览过的各文件的阅读位置，不含当前文档；切换标签或关闭标签时记入。
     places: HashMap<PathBuf, Place>,
     /// 当前打开的序号，每次重新打开加一，用来丢弃旧线程送回的结果。
@@ -334,6 +337,7 @@ impl Default for PdfPreview {
             path: None,
             place: None,
             restore: None,
+            goto: None,
             places: HashMap::new(),
             generation: 0,
             requests: None,
@@ -484,6 +488,7 @@ impl PdfPreview {
         }
         if pages.is_err() {
             self.requests = None;
+            self.goto = None;
             self.previous.clear();
         }
         self.pages = Some(pages);
@@ -538,6 +543,16 @@ impl PdfPreview {
         Some((page, (cx - rect.x) / rect.w, (cy - rect.y) / rect.h))
     }
 
+    /// 窗口坐标 (`x`, `y`) 落在哪一页（从 0 起）的哪里（bp，从页面左上角算起）。
+    pub(super) fn point_at(&self, x: f32, y: f32) -> Option<(usize, f32, f32)> {
+        let (page, fx, fy) = self.page_at(x, y)?;
+        let Some(Ok(pages)) = &self.pages else {
+            return None;
+        };
+        let size = pages.get(page)?;
+        Some((page, fx * size.width as f32, fy * size.height as f32))
+    }
+
     /// 最大滚动位置（逻辑像素）。
     pub(crate) fn max_scroll(&self) -> f32 {
         (self.height - self.area.h).max(0.0)
@@ -568,6 +583,14 @@ impl PdfPreview {
         if let Some(m) = motion {
             self.hold(&rects, m.page, m.at, m.anchor);
         }
+        // 重新打开期间显示的仍是原来的页，等新的页打开后再跳转。
+        if !self.reopening
+            && let Some((path, page, v)) = self.goto.take()
+            && self.path.as_ref() == Some(&path)
+            && let (Some(rect), Some(size)) = (rects.get(page), pages.get(page))
+        {
+            self.scroll = rect.y + v / size.height as f32 * rect.h - self.area.h / 3.0;
+        }
         self.scroll = self.scroll.clamp(0.0, self.max_scroll());
         self.scroll_x = self.scroll_x.clamp(0.0, (content - width).max(0.0));
         self.place = place_at(&rects, self.scroll);
@@ -595,6 +618,11 @@ impl App {
     ///
     /// 每次绘制前调用。
     pub(crate) fn advance_pdf(&mut self) {
+        // 没有显示就切走了的跳转不再执行。
+        let here = self.editor.active().and_then(|d| d.path.as_ref());
+        if (self.preview.pdf.goto.as_ref()).is_some_and(|(path, ..)| Some(path) != here) {
+            self.preview.pdf.goto = None;
+        }
         // 打开的 PDF/PPTX 文件按文档的版本，LaTeX 编译出的 PDF 按编译的序号重新打开。
         let active = self
             .editor

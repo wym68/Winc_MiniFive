@@ -112,6 +112,11 @@ impl Synctex {
         out
     }
 
+    /// 参与编译的各输入文件的路径。
+    pub fn inputs(&self) -> impl Iterator<Item = &Path> {
+        self.inputs.iter().map(|(_, path)| path.as_path())
+    }
+
     /// 返回文件 `file` 第 `line` 行（从 1 起）的位置：（页，从 0 起；横，纵）。
     pub fn forward(&self, file: &Path, line: usize) -> Option<(usize, f32, f32)> {
         let file = normalize(file);
@@ -125,6 +130,8 @@ impl Synctex {
         let ours = || {
             (self.records.iter())
                 .filter(|r| tags.contains(&r.input) && r.line > 0 && (r.content || !content))
+                // 换页时写出的记录都在 (0, 0)，不是内容的位置。
+                .filter(|r| (r.h, r.v) != (0.0, 0.0))
         };
         let before = ours().filter(|r| r.line <= line).map(|r| r.line).max();
         let after = || ours().filter(|r| r.line > line).map(|r| r.line).min();

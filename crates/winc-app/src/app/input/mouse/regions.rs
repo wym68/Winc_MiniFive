@@ -805,6 +805,12 @@ impl App {
 
         // `⌘` 单击打开链接或转到定义，其他平台上为 `Ctrl` 单击。
         let jump = self.command_held();
+        // `.tex` 中 `⇧` 双击转到打开着的 PDF 中对应的位置；第一下扩展的选区收回到双击处。
+        let on_text = !l.gutter.contains(x, y);
+        if count == 2 && on_text && self.only_shift_held() && self.synctex_from_source(pos) {
+            self.select(pos, pos);
+            return;
+        }
         // 搜索结果标签页：结果行支持双击或 `⌘`/`Ctrl` 单击跳回原始行列，文件分组标题支持
         // `⌘`/`Ctrl` 单击打开文件（保留标题行双击选词）。
         if !l.gutter.contains(x, y) && (count == 2 || jump) {

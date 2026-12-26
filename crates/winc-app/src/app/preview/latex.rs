@@ -711,16 +711,9 @@ impl App {
         else {
             return false;
         };
-        let Some((page, fx, fy)) = self.preview.pdf.page_at(x, y) else {
+        let Some((page, h, v)) = self.preview.pdf.point_at(x, y) else {
             return false;
         };
-        let Some(Ok(pages)) = self.preview.pdf.pages.clone() else {
-            return false;
-        };
-        let Some(size) = pages.get(page) else {
-            return false;
-        };
-        let (h, v) = (fx * size.width as f32, fy * size.height as f32);
         let Some((file, line)) = synctex.inverse(page, h, v) else {
             return false;
         };
@@ -729,7 +722,7 @@ impl App {
     }
 
     /// 在源码中显示文件 `file` 的第 `line` 行（从 1 起）。
-    fn show_source_line(&mut self, file: &Path, line: usize) {
+    pub(super) fn show_source_line(&mut self, file: &Path, line: usize) {
         let line = line.saturating_sub(1);
         let here = self.editor.active().and_then(|d| d.path.as_deref()) == Some(file);
         let go = move |app: &mut App| {
@@ -745,7 +738,7 @@ impl App {
             app.request_redraw();
         };
         if here {
-            go(self);
+            self.when_loaded(go);
         } else {
             self.open_path_then(file, go);
         }

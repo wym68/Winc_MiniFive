@@ -552,6 +552,8 @@ pub enum UserEvent {
     GitBlame,
     /// 后台已编译完一个 LaTeX 文档。
     Latex,
+    /// 后台已查到源码与 PDF 之间要跳到的位置。
+    Synctex,
     /// 确认框中同意运行项目的 `latexmkrc`：要重新编译的文档，文件所在的目录和内容。
     LatexRc(Box<(DocumentId, PathBuf, String)>),
     /// 后台读好了运行配置。
@@ -1195,6 +1197,7 @@ impl App {
             UserEvent::GitLog => self.poll_log(),
             UserEvent::GitBlame => self.poll_blame(),
             UserEvent::Latex => self.poll_latex(),
+            UserEvent::Synctex => self.poll_synctex(),
             UserEvent::Reread => self.poll_rereads(),
             UserEvent::TreeScanned => self.poll_tree_scans(),
             UserEvent::RunConfigsLoaded => self.poll_run_configs(),

@@ -1,0 +1,112 @@
+//! 源码与外部编译的 PDF 之间跳转的测试。PDF 的内容是假的：匹配和查询不依赖 PDF 渲染。
+
+use winc_preview::pdf::PageSize;
+
+use super::*;
+
+/// 源文件 `source` 的对照：第 `line` 行在第 1 页纵 40 bp 处，第 15 行在第 2 页纵 400 bp 处。
+fn sample(source: &Path, line: usize) -> String {
+    format!(
+        "SyncTeX Version:1\nInput:1:{}\nMagnification:1000\nUnit:1\nX Offset:0\nY Offset:0\n\
+         Content:\n{{1\nk1,{line}:657818,2631270:0\n}}1\n{{2\nk1,15:657818,26312704:0\n}}2\n",
+        source.display()
+    )
+}
+
+/// 建好 `src/main.tex` 和 `out/`，返回两者的路径。
+fn project(name: &str) -> (PathBuf, PathBuf) {
+    let dir = sample_folder(name);
+    let (tex, out) = (dir.join("src/main.tex"), dir.join("out"));
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(&tex, "text\n".repeat(20)).unwrap();
+    (tex, out)
+}
+
+fn active_path(app: &App) -> PathBuf {
+    app.editor.active().unwrap().path.clone().unwrap()
+}
+
+fn caret_line(app: &App) -> usize {
+    let doc = app.editor.active().unwrap();
+    doc.text().pos_to_line_col(doc.selection.head).0
+}
+
+/// 按住 `⇧` 双击 `at`，等后台的查询完成。
+fn shift_double_click(app: &mut App, at: (f32, f32)) {
+    app.pointer.last_click = None;
+    app.pointer.modifiers = winit::keyboard::ModifiersState::SHIFT;
+    double_click(app, at);
+    app.pointer.modifiers = Default::default();
+    app.wait_for_synctex();
+}
+
+/// 在当前源文件的第 `line` 行（从 1 起，已在视口中）上按住 `⇧` 双击。
+fn double_click_line(app: &mut App, line: usize) {
+    let (text, height) = (app.layout.text, app.fonts.line_height);
+    let y = text.y + (line as f32 - 0.5) * height;
+    shift_double_click(app, (text.x + 3.0, y));
+}
+
+#[test]
+fn double_clicks_lead_from_source_to_external_pdf_and_back() {
+    let (tex, out) = project("synctex-jump");
+    let (pdf, synctex) = (out.join("paper.pdf"), out.join("paper.synctex"));
+    std::fs::write(&pdf, "%PDF-1.4\n").unwrap();
+    std::fs::write(&synctex, sample(&tex, 12)).unwrap();
+    let mut app = app_with(&tex, false);
+    app.open_path(&pdf);
+    paint(&mut app);
+
+    // 源码到 PDF：第 15 行在第 2 页的一半处，滚动到视口上方三分之一处。
+    assert!(app.show_tab(&tex));
+    paint(&mut app);
+    double_click_line(&mut app, 15);
+    assert_eq!(active_path(&app), pdf);
+    // 双击的第一下扩展的选区已收回到双击处。
+    let mut docs = app.editor.documents.iter();
+    let source = docs.find(|d| d.path.as_ref() == Some(&tex)).unwrap();
+    assert_eq!(source.selection.anchor, source.selection.head);
+    assert_eq!(source.text().pos_to_line_col(source.selection.head).0, 14);
+    app.advance_pdf();
+    let page = PageSize {
+        width: 600.0,
+        height: 800.0,
+    };
+    let area = app.layout.editor;
+    let view = &mut app.preview.pdf;
+    view.area = area;
+    view.pages = Some(Ok(Arc::from([page, page])));
+    let (rects, _) = view.lay_out(&[page, page], area.w);
+    let expected = rects[1].y + rects[1].h / 2.0 - area.h / 3.0;
+    assert!((view.scroll - expected).abs() < 1.0);
+
+    // PDF 到源码：双击刚才跳到的位置。
+    let at = (area.x + area.w / 2.0, area.y + area.h / 3.0);
+    shift_double_click(&mut app, at);
+    assert_eq!((active_path(&app), caret_line(&app)), (tex.clone(), 14));
+
+    // 重新编译后使用新的对照。
+    std::fs::write(&synctex, sample(&tex, 5)).unwrap();
+    app.source_from_pdf(pdf, (0, 10.0, 41.0));
+    app.wait_for_synctex();
+    assert_eq!((active_path(&app), caret_line(&app)), (tex, 4));
+}
+
+#[test]
+fn the_pdf_built_from_the_source_is_chosen() {
+    let (tex, out) = project("synctex-choose");
+    let (ours, other) = (out.join("ours.pdf"), out.join("other.pdf"));
+    for (pdf, source) in [(&ours, tex.clone()), (&other, out.join("main.tex"))] {
+        std::fs::write(pdf, "%PDF-1.4\n").unwrap();
+        std::fs::write(pdf.with_extension("synctex"), sample(&source, 12)).unwrap();
+    }
+    let mut app = app_with(&tex, false);
+    // `other` 最近看过，但不包含当前源文件；`ours` 是恢复会话后尚未读取的标签。
+    app.open_path(&other);
+    paint(&mut app);
+    app.editor.open_document_pending(&ours);
+    assert!(app.show_tab(&tex));
+    paint(&mut app);
+    double_click_line(&mut app, 12);
+    assert_eq!(active_path(&app), ours);
+}

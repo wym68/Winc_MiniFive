@@ -926,12 +926,7 @@ impl App {
         if self.hits.latex_status.contains(x, y) {
             return Target::LatexStatus;
         }
-        let command = if cfg!(target_os = "macos") {
-            self.pointer.modifiers.super_key()
-        } else {
-            self.pointer.modifiers.control_key()
-        };
-        if command && self.preview.pdf.area.contains(x, y) && self.latex_pdf().is_some() {
+        if self.on_pdf_source(x, y) {
             return Target::LatexSource;
         }
         if self.preview.pdf.strip.contains(x, y) {
@@ -1346,7 +1341,7 @@ pub(super) enum Target {
     LatexStatus,
     /// 行号栏里 LaTeX 编译出错的红点：悬停说明错误，点击把光标移到这一行。
     LatexProblem(usize),
-    /// 按住 ⌘ 点击编译出的 PDF：回到源码。
+    /// 按住 ⌘ 点击编译出的 PDF，或按住 ⇧ 点击 PDF 标签的页面：回到源码。
     LatexSource,
     /// 跳转条，或正在输入名称的行。
     Prompt,

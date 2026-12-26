@@ -168,6 +168,10 @@ latex-rc-confirm-button = Run
 latex-rc-skipped = latexmkrc Not Run
 latex-rc-skipped-tip = The project’s latexmkrc wasn’t run, so its settings don’t apply; click to choose whether to run it
 latex-rc-run = Run the Project’s latexmkrc…
+synctex-missing = No readable SyncTeX file next to the PDF; compile with -synctex=1
+synctex-no-pdf = None of the open PDFs was built from this file
+synctex-no-place = This line has no content in the PDF
+synctex-no-source = No source found for this place
 
 ## Writing commands opened with /
 

@@ -779,6 +779,7 @@ impl App {
             | UserEvent::GitLog
             | UserEvent::GitBlame
             | UserEvent::Latex
+            | UserEvent::Synctex
             | UserEvent::Reread
             | UserEvent::TreeScanned
             | UserEvent::RunConfigsLoaded
@@ -1081,6 +1082,7 @@ impl App {
         self.check_lsp_rename();
         self.sync_debug_breakpoints();
         self.discover_tick();
+        self.forget_closed_synctex();
 
         if self.status.until.is_some_and(|t| now >= t) {
             self.status.message = None;

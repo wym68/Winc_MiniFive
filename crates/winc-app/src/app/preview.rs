@@ -14,6 +14,7 @@ pub(crate) mod images;
 pub(crate) mod latex;
 pub(crate) mod markdown;
 pub(crate) mod pdf;
+pub(crate) mod synctex;
 pub(crate) mod tables;
 
 /// 能在浏览器中打开的网页文件的扩展名（小写）。
@@ -115,6 +116,8 @@ pub(crate) struct PreviewState {
     pub(crate) pdf: pdf::PdfPreview,
     /// LaTeX 文档的编译，各窗格共用。
     pub(crate) latex: latex::LatexBuilds,
+    /// 外部编译的 PDF 与源码的对照，各窗格共用。
+    pub(crate) synctex: synctex::SynctexTabs,
     /// 插件页面标签的布局缓存。
     pub(crate) pages: crate::plugin_page::PageLayouts,
     /// 分栏预览时在前的一边（左边或上边）占分栏前宽度或高度的比例，取值 0 到 1，`None` 表示

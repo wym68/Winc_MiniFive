@@ -12,6 +12,7 @@ mod live;
 mod markdown;
 mod options;
 mod pdf;
+mod synctex;
 
 fn settle(app: &mut App) {
     for _ in 0..4 {
