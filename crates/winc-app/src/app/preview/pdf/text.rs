@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use std::sync::mpsc;
+use std::sync::{Arc, Weak, mpsc};
 
 use winc_editor::{COPY_LIMIT, PreviewMode, Unsupported};
 use winc_i18n::t;
@@ -42,11 +42,28 @@ pub(crate) struct Text {
     count: usize,
     /// 已经请求的批。
     asked: HashSet<usize>,
+    /// 随这份文字一起丢弃，读取线程据此跳过还在排队的批。
+    alive: Arc<()>,
     /// 向读取线程发请求；丢弃时线程结束。
     requests: Option<mpsc::Sender<Range<usize>>>,
     /// 读取失败的页，以及最近一次失败的原因。
     failed: HashSet<usize>,
     error: Option<String>,
+}
+
+/// 依次用 `read` 读取 `queue` 中的各批，直到发送端丢弃，或 `alive` 所指的文字已经丢弃：排队的批不再
+/// 有用。
+fn read_batches(
+    queue: &mpsc::Receiver<Range<usize>>,
+    alive: &Weak<()>,
+    mut read: impl FnMut(Range<usize>),
+) {
+    for pages in queue {
+        if alive.strong_count() == 0 {
+            return;
+        }
+        read(pages);
+    }
 }
 
 impl Text {
@@ -73,12 +90,13 @@ impl Text {
             return;
         };
         let (requests, queue) = mpsc::channel::<Range<usize>>();
+        let alive = Arc::downgrade(&self.alive);
         let spawned = std::thread::Builder::new()
             .name("winc-pdf-text".to_owned())
             .spawn(move || {
-                for pages in queue {
+                read_batches(&queue, &alive, |pages| {
                     done(pages.clone(), source.read(pages));
-                }
+                });
             });
         self.enabled = spawned.is_ok();
         self.requests = Some(requests);
@@ -411,5 +429,27 @@ impl PdfPreview {
         self.text.start(None, pages.len(), |_, _| {});
         self.text.enabled = true;
         self.text.receive(0..pages.len(), Ok(pages));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 文字丢弃后，还在排队的批不再读取。
+    #[test]
+    fn queued_batches_are_dropped_with_the_text() {
+        let (requests, queue) = mpsc::channel();
+        for batch in 0..3 {
+            requests.send(batch..batch + 1).unwrap();
+        }
+        let mut text = Some((Arc::new(()), requests));
+        let alive = Arc::downgrade(&text.as_ref().unwrap().0);
+        let mut read = Vec::new();
+        read_batches(&queue, &alive, |pages| {
+            read.push(pages.start);
+            text = None;
+        });
+        assert_eq!(read, [0]);
     }
 }

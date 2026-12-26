@@ -167,10 +167,11 @@ impl App {
         self.pdf_find_subject() && (self.bars.find.open || self.preview.pdf.search.has_pending())
     }
 
-    /// PDF 查找是否要求马上绘制下一帧：还没有查完，并且不在等待读取文字。
+    /// PDF 查找是否要求马上绘制下一帧：还没有查完，并且不在等待读取文字或重新打开文件。
     pub(in crate::app) fn pdf_find_scanning(&self) -> bool {
-        let search = &self.preview.pdf.search;
-        self.pdf_find_due() && !search.is_complete() && !search.waiting
+        let pdf = &self.preview.pdf;
+        let ready = !pdf.reopening && !pdf.search.waiting;
+        self.pdf_find_due() && ready && !pdf.search.is_complete()
     }
 
     /// 查找条显示的计数：匹配数、当前匹配的序号、是否仍在查找、计数是否为下限、查询是否有误；
@@ -200,7 +201,7 @@ impl App {
     }
 
     /// 用查找条当前的条件推进查找，最多耗时 `slice`；文件重新打开后重新查找，不滚动。
-    fn update_pdf_search(&mut self, slice: Duration) {
+    pub(in crate::app) fn update_pdf_search(&mut self, slice: Duration) {
         let first = self.pdf_find_start().0;
         let (pdf, bar) = (&mut self.preview.pdf, &self.bars.search);
         // 重新打开期间文字已经丢弃，等新的内容打开后再查。

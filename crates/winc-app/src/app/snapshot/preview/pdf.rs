@@ -335,10 +335,14 @@ fn the_find_bar_searches_the_pages_of_a_pdf() {
     );
     assert!(!app.can_replace());
 
-    // 重新打开后原来的匹配不再列出，等新的文字读出。
+    // 重新打开后原来的匹配不再列出，等新的文字读出；没有查完的查找在此期间不要求连续重绘。
+    app.bars.search.query = "a needle".to_owned();
+    app.update_pdf_search(std::time::Duration::ZERO);
+    assert!(app.pdf_find_scanning());
     let id = app.editor.active().unwrap().id;
     app.editor.document_mut(id).unwrap().revision += 1;
     app.advance_pdf();
+    assert!(!app.pdf_find_scanning());
     app.preview.pdf.fill_for_test(vec![SIZE_OF_PAGE; 4], &[]);
     fill_text(&mut app, &[&[], &["a needle"], &[], &[]]);
     app.advance_search();
