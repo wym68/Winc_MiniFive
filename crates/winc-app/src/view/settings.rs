@@ -249,6 +249,7 @@ fn draw_nav_row(
         SettingsPage::Editor => icons::code(frame, icon, p.text, layout.nav),
         SettingsPage::Files => icons::files(frame, icon, 1.0, p.text, layout.nav),
         SettingsPage::Markdown => icons::markdown(frame, icon, p.text, layout.nav),
+        SettingsPage::Pdf => icons::pdf(frame, icon, p.text, layout.nav),
         SettingsPage::Format => icons::format(frame, icon, p.text, layout.nav),
         SettingsPage::LanguageServices => icons::language_server(frame, icon, p.text, layout.nav),
         SettingsPage::Plugins => icons::package(frame, icon, p.text, layout.nav),

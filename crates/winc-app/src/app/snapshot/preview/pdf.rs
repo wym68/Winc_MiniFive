@@ -339,3 +339,51 @@ fn clicking_a_pdf_link_jumps_and_going_back_returns() {
     paint(&mut app);
     assert!(near(app.pdf_reading().unwrap(), left));
 }
+
+/// 打开网址之前先确认；取消时不记录，勾选「不再询问」后只对这份文档生效，设置中重新开启确认后恢复
+/// 询问。
+#[test]
+fn opening_a_pdf_url_asks_until_the_document_is_trusted() {
+    let mut app = contents_app("pdf-urls");
+    let link = Link {
+        area: Area {
+            left: 0.0,
+            top: 0.0,
+            right: 1.0,
+            bottom: 0.3,
+        },
+        target: LinkTarget::Url("https://example.com/a".to_owned()),
+    };
+    (app.preview.pdf).fill_links_for_test(HashMap::from([(0, vec![link])]));
+    let path = app.editor.active().unwrap().path.clone().unwrap();
+    // 单击链接，返回是否询问；询问时按 `never` 勾选「不再询问」，再按第 `button` 个按钮。
+    let follow = |app: &mut App, never: bool, button: usize| {
+        paint(app);
+        let at = on_page(app, 0, 300.0, 100.0);
+        click(app, at);
+        paint(app);
+        let Some(alert) = &app.overlays.alert else {
+            return false;
+        };
+        assert_eq!(alert.detail, "https://example.com/a");
+        let (check, button) = (alert.parts.checkbox.unwrap(), alert.parts.buttons[button]);
+        if never {
+            click(app, (check.x + 4.0, check.y + 4.0));
+        }
+        click(app, (button.x + 4.0, button.y + 4.0));
+        assert!(app.overlays.alert.is_none());
+        true
+    };
+    assert!(follow(&mut app, true, 1));
+    assert!(follow(&mut app, false, 0));
+    assert!(follow(&mut app, true, 0));
+    assert!(!follow(&mut app, false, 0));
+    let saved = winc_config::State::parse(&app.state.to_json());
+    assert!(saved.place_of(&path).unwrap().opens_links);
+    assert_eq!(app.config.pdf_confirm_links, None);
+
+    app.settings_toggle(Setting::PdfConfirmLinks);
+    assert!(!follow(&mut app, false, 0));
+    app.settings_toggle(Setting::PdfConfirmLinks);
+    assert!(follow(&mut app, false, 1));
+}

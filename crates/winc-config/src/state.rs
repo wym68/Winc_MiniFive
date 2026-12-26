@@ -752,7 +752,13 @@ impl State {
             let known = state.places.iter().any(|(file, _)| *file == path);
             if !known && state.places.len() < MAX_PLACES {
                 let view = Some(view);
-                state.places.push((path, FilePlace { text: None, view }));
+                state.places.push((
+                    path,
+                    FilePlace {
+                        view,
+                        ..FilePlace::default()
+                    },
+                ));
             }
         }
         state.read_recent_details(root);

@@ -151,6 +151,7 @@ pub(super) const SECTIONS: &[(&str, &[Field])] = &[
     ("tree", TREE),
     ("markdown", MARKDOWN),
     ("latex", LATEX),
+    ("pdf", PDF),
     ("update", UPDATE),
     ("terminal", TERMINAL),
     ("vim", VIM),
@@ -414,6 +415,9 @@ const LATEX: &[Field] = &[
     string_field!("path", latex_path),
     bool_field!("focusMode", latex_focus),
 ];
+
+/// `pdf` 一节。
+const PDF: &[Field] = &[bool_field!("confirmLinks", pdf_confirm_links)];
 
 /// `update` 一节。
 const UPDATE: &[Field] = &[bool_field!("autoCheck", update_auto_check)];

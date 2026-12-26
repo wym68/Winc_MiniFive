@@ -207,6 +207,7 @@ impl Setting {
             Setting::AiVerifyCertificate => Some(t!("settings-ai-verify-certificate-desc")),
             Setting::LatexPath => Some(t!("settings-latex-path-desc")),
             Setting::LatexFocus => Some(t!("settings-latex-focus-desc")),
+            Setting::PdfConfirmLinks => Some(t!("settings-pdf-confirm-links-desc")),
             Setting::TerminalShell => Some(t!("settings-terminal-shell-desc")),
             Setting::TerminalCursorStyle => Some(t!("settings-terminal-cursor-style-desc")),
             Setting::TerminalTheme => Some(t!("settings-terminal-theme-desc")),

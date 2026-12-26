@@ -277,6 +277,8 @@ pub enum Setting {
     LatexPath,
     /// 编辑 LaTeX 时淡化光标所在段落以外的文字（`latex.focusMode`）。
     LatexFocus,
+    /// 打开 PDF 中的网址前确认（`pdf.confirmLinks`）。
+    PdfConfirmLinks,
     /// 定时检查更新。
     CheckUpdates,
     /// 联网命令的代理方式和地址（`network.systemProxy`、`network.proxy`）。

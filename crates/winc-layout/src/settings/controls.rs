@@ -196,6 +196,7 @@ impl Setting {
             | Setting::MarkdownShortcuts
             | Setting::MarkdownFocus
             | Setting::LatexFocus
+            | Setting::PdfConfirmLinks
             | Setting::MarkdownTypewriter
             | Setting::MarkdownSelectionToolbar
             | Setting::CheckUpdates

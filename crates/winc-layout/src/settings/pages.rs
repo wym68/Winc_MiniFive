@@ -29,6 +29,8 @@ pub enum SettingsPage {
     Files,
     /// Markdown：预览的版式、渲染和侧边辅助，写作辅助、粘贴图片和 LaTeX 程序。
     Markdown,
+    /// PDF：打开其中的网址前是否确认。
+    Pdf,
     /// 格式化：保存时的格式化和修复，以及各语言的工具命令。
     Format,
     /// 语言服务器：自动启动，以及各语言使用的服务器和检查结果。
@@ -70,12 +72,13 @@ pub struct Modules {
 
 impl SettingsPage {
     /// 全部分类，顺序与分类栏从上到下的顺序一致。
-    pub const ALL: [SettingsPage; 15] = [
+    pub const ALL: [SettingsPage; 16] = [
         SettingsPage::General,
         SettingsPage::Appearance,
         SettingsPage::Editor,
         SettingsPage::Files,
         SettingsPage::Markdown,
+        SettingsPage::Pdf,
         SettingsPage::Format,
         SettingsPage::LanguageServices,
         SettingsPage::Git,
@@ -109,6 +112,7 @@ impl SettingsPage {
             SettingsPage::Editor => "editor",
             SettingsPage::Files => "files",
             SettingsPage::Markdown => "markdown",
+            SettingsPage::Pdf => "pdf",
             SettingsPage::Format => "format",
             SettingsPage::LanguageServices => "languageServices",
             SettingsPage::Git => "git",
@@ -135,6 +139,7 @@ impl SettingsPage {
             SettingsPage::Editor => t!("settings-page-editor"),
             SettingsPage::Files => t!("settings-page-files"),
             SettingsPage::Markdown => t!("settings-page-markdown"),
+            SettingsPage::Pdf => t!("settings-page-pdf"),
             SettingsPage::Format => t!("settings-page-format"),
             SettingsPage::LanguageServices => t!("settings-page-language-services"),
             SettingsPage::Plugins => t!("settings-page-plugins"),
@@ -419,6 +424,7 @@ impl SettingsPage {
                     vec![S::LatexPath, S::LatexFocus],
                 ),
             ],
+            SettingsPage::Pdf => vec![group(t!("settings-group-links"), vec![S::PdfConfirmLinks])],
             SettingsPage::Terminal => {
                 let mut behavior = vec![
                     S::TerminalCopyOnSelect,
@@ -791,6 +797,7 @@ impl Setting {
             | S::LatexPath
             | S::LatexFocus
             | S::SplitPreviewPosition => SettingsPage::Markdown,
+            S::PdfConfirmLinks => SettingsPage::Pdf,
             S::MarkdownImageFolder | S::MarkdownImageName => SettingsPage::Markdown,
             S::TrimTrailingWhitespace | S::InsertFinalNewline => SettingsPage::Format,
             S::FormatOnSave | S::FixOnSave | S::SkipOnSave | S::FormatCommand(_) => {

@@ -963,6 +963,7 @@ impl App {
             UserEvent::CommunityPluginsLoaded(id, outcome) => {
                 self.community_plugins_loaded(id, *outcome);
             }
+            UserEvent::OpenPdfLink(url, trusted) => self.open_pdf_url(&url, trusted),
             UserEvent::Move(paths, dir, never_ask) => self.confirm_move(&paths, &dir, never_ask),
             UserEvent::OpenFolderIn(path, new_window, never_ask) => {
                 self.open_folder_in(&path, new_window, never_ask);

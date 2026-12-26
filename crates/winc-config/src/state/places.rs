@@ -1,4 +1,4 @@
-//! 各文件上次的位置：记录、淘汰，以及在状态文件中的读写。
+//! 各文件上次的位置，以及打开其中的网址是否不再询问：记录、淘汰，以及在状态文件中的读写。
 
 use std::path::{Path, PathBuf};
 
@@ -8,7 +8,7 @@ use crate::json::Json;
 /// 记下位置的文件数上限（个）；超出时丢掉最久没有用到的。
 pub const MAX_PLACES: usize = 100;
 
-/// 一个文件上次的位置：文本的光标和视口，预览的阅读位置。
+/// 一个文件上次的位置：文本的光标和视口，预览的阅读位置；以及对该文件的选择。
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct FilePlace {
     /// 光标所在的行和列（字符），以及视口顶边所在的行；均从 0 起。
@@ -16,12 +16,14 @@ pub struct FilePlace {
     /// 阅读位置：视口顶边所在的页（PDF）或顶层块（EPUB），从 0 起，以及视口顶边到它上边缘的
     /// 距离与它的高度之比。
     pub view: Option<(usize, f32)>,
+    /// 打开其中的网址之前不再询问。
+    pub opens_links: bool,
 }
 
 impl FilePlace {
     /// 是否什么都没有记：这样的记录不保存。
     fn is_empty(&self) -> bool {
-        self.text.is_none() && self.view.is_none()
+        self.text.is_none() && self.view.is_none() && !self.opens_links
     }
 }
 
@@ -42,6 +44,14 @@ impl State {
             self.places.insert(0, (path.to_path_buf(), place));
             self.places.truncate(MAX_PLACES);
         }
+    }
+
+    /// 打开各文件中的网址之前恢复询问。
+    pub fn ask_before_links(&mut self) {
+        for (_, place) in &mut self.places {
+            place.opens_links = false;
+        }
+        self.places.retain(|(_, place)| !place.is_empty());
     }
 
     /// 文件或目录 `from` 移到了 `to`：其下各文件的位置改记在新路径上。
@@ -81,7 +91,7 @@ pub(super) fn read_views(value: Option<&Json>) -> Vec<(PathBuf, (usize, f32))> {
 }
 
 /// 读出各文件的位置（`places`）：每项有 `path`，以及 `caret`（`[行, 列]`）和 `top`（行）、
-/// `view`（见 [`read_view`]）中的至少一样；读不出的部分当作没有，什么都没有的、路径重复的和
+/// `view`（见 [`read_view`]）、`opensLinks`（为 `true`）中的至少一样；读不出的部分当作没有，什么都没有的、路径重复的和
 /// 超出 [`MAX_PLACES`] 的记录跳过。
 pub(super) fn read_file_places(value: Option<&Json>) -> Vec<(PathBuf, FilePlace)> {
     let whole = |n: &Json| {
@@ -104,6 +114,7 @@ pub(super) fn read_file_places(value: Option<&Json>) -> Vec<(PathBuf, FilePlace)
         let place = FilePlace {
             text,
             view: item.get("view").and_then(read_view),
+            opens_links: item.get("opensLinks").and_then(Json::as_bool) == Some(true),
         };
         let known = places.iter().any(|(file, _)| file.as_os_str() == path);
         if !path.is_empty() && !place.is_empty() && !known && places.len() < MAX_PLACES {
@@ -125,6 +136,9 @@ pub(super) fn write_file_places(places: &[(PathBuf, FilePlace)]) -> Json {
         if let Some((index, at)) = place.view {
             let at = (f64::from(at) * 1e4).round() / 1e4;
             fields.push(("view", Json::Array(vec![number(index), Json::Number(at)])));
+        }
+        if place.opens_links {
+            fields.push(("opensLinks", Json::Bool(true)));
         }
         let fields = fields
             .into_iter()

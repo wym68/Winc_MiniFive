@@ -165,6 +165,21 @@ pub fn language_server(frame: &mut Frame<'_>, center: (f32, f32), color: Color, 
     draw(frame, Icon::Cpu, center, FRAME, RING_STROKE, color, clip);
 }
 
+/// 绘制「PDF」图标，高 13：右上角折起的文档，里面几行文字。
+///
+/// 用于设置的分类栏。
+pub fn pdf(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect) {
+    draw(
+        frame,
+        Icon::FileText,
+        center,
+        13.0,
+        RING_STROKE,
+        color,
+        clip,
+    );
+}
+
 /// 绘制「模块」图标，13×13：四个圆角小方块排成两行两列，表示可以拼装的部件。
 ///
 /// 用于设置的分类栏。

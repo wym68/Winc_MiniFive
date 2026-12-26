@@ -2,6 +2,7 @@
 //! 阅读位置。
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use cpui_render::Rect;
 use winc_editor::Unsupported;
@@ -10,7 +11,7 @@ use winc_preview::pdf::{Link, LinkTarget};
 
 use super::text::DRAG_SLOP;
 use super::{Place, place_at};
-use crate::app::{App, Drag, NoticeKind};
+use crate::app::{AlertButton, App, Drag, NoticeKind, UserEvent};
 use crate::system;
 
 /// 各页的链接。
@@ -84,6 +85,8 @@ impl App {
             return;
         }
         self.preview.pdf.text.selection = None;
+        // 打开后紧接着的单击不与这一次算作双击：鼠标下方已经是别的内容。
+        self.pointer.last_click = None;
         match target {
             LinkTarget::Page(page, top) => {
                 let from = self.pdf_reading();
@@ -93,14 +96,46 @@ impl App {
                     self.record_pdf_jump(from, to);
                 }
             }
-            LinkTarget::Url(url) => {
-                if let Err(e) = system::open_url(&url) {
-                    self.notify(
-                        NoticeKind::Error,
-                        t!("preview-markdown-link-open-failed", error = e.to_string()),
-                    );
-                }
-            }
+            LinkTarget::Url(url) => self.ask_pdf_url(url),
+        }
+    }
+
+    /// 打开当前文档中的网址 `url`，先确认；设置中关闭了确认、对该文档选过不再询问，或者网址本来
+    /// 就不能打开时不询问。
+    fn ask_pdf_url(&mut self, url: String) {
+        let path = self.editor.active().and_then(|doc| doc.path.clone());
+        let trusted = (path.as_ref())
+            .and_then(|path| self.state.place_of(path))
+            .is_some_and(|place| place.opens_links);
+        if trusted || self.config.pdf_confirm_links == Some(false) || !system::openable_url(&url) {
+            self.open_pdf_url(&url, None);
+            return;
+        }
+        let buttons = vec![
+            AlertButton::new(t!("preview-pdf-link-open")),
+            AlertButton::cancel(t!("common-cancel")),
+        ];
+        let never = (path.is_some()).then(|| (t!("preview-pdf-link-never-ask"), false));
+        let detail = url.clone();
+        let message = t!("preview-pdf-link-confirm");
+        self.show_alert(message, &detail, buttons, never, move |index, never| {
+            let trusted = path.clone().filter(|_| never);
+            (index == 0).then(|| UserEvent::OpenPdfLink(url.clone(), trusted))
+        });
+    }
+
+    /// 打开 PDF 中的网址 `url`；`trusted` 为以后不再询问的文档。
+    pub(in crate::app) fn open_pdf_url(&mut self, url: &str, trusted: Option<PathBuf>) {
+        if let Some(path) = trusted {
+            self.update_state(move |state| {
+                state.set_place(&path, |place| place.opens_links = true);
+            });
+        }
+        if let Err(e) = system::open_url(url) {
+            self.notify(
+                NoticeKind::Error,
+                t!("preview-markdown-link-open-failed", error = e.to_string()),
+            );
         }
     }
 
