@@ -358,8 +358,8 @@ pub(crate) struct PdfPreview {
     pub(crate) links: Links,
     /// 查找条在各页文字中的查找。
     pub(crate) search: PdfSearch,
-    /// 上一帧正文左侧为左栏留出的宽度（逻辑像素），见 [`PdfPreview::reserve_strip`]。
-    strip_reserved: f32,
+    /// 上次排版时正文区域的宽度（逻辑像素）。
+    body_width: f32,
     /// 右下角工具栏的显示状态。
     pub(crate) tools: tools::Tools,
     /// LaTeX 分栏上一次对齐时的（文档、PDF 的序号、左侧的滚动位置）。换文档时保留。
@@ -414,7 +414,7 @@ impl Default for PdfPreview {
             text: Text::default(),
             links: Links::default(),
             search: PdfSearch::default(),
-            strip_reserved: 0.0,
+            body_width: 0.0,
             tools: tools::Tools::default(),
             synced: None,
             status_width: None,
@@ -642,12 +642,18 @@ impl PdfPreview {
     /// 区域的宽度。返回各页的位置，以及最终倍数与本帧倍数之比（过渡期间不为 1）。
     ///
     /// 缩放过渡期间倍数逐帧变化，锚点处的内容保持不动。打开文档后首次排版时滚动到待恢复的
-    /// 阅读位置；每次排版后记下当前的阅读位置。绘制时调用。
+    /// 阅读位置；正文区域的宽度改变后页面随之缩放，保持原来的阅读位置。每次排版后记下当前的
+    /// 阅读位置。绘制时调用。
     pub(crate) fn lay_out(&mut self, pages: &[PageSize], width: f32) -> (Vec<Rect>, f32) {
         let motion = self.zoom_motion;
         let zoom = motion.map_or(self.zoom, |m| m.clock.between(m.from, self.zoom));
         let (rects, content, height) = page_rects(pages, width, zoom);
         (self.width, self.height) = (content, height);
+        let before = std::mem::replace(&mut self.body_width, width);
+        // 位于文档开头时不必换算：第一页上方的留白不随页面缩放。
+        if before != width && self.scroll > 0.0 && self.restore.is_none() {
+            self.restore = place_at(&page_rects(pages, before, zoom).0, self.scroll);
+        }
         // 记录的页号超出页数（文件已被替换）时不恢复。
         if let Some((page, at)) = self.restore.take()
             && let Some(rect) = rects.get(page)

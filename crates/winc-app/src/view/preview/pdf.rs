@@ -68,7 +68,6 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     let shown = snap(shown);
     let body = Rect::new(area.x + shown, area.y, area.w - shown, area.h);
     let fixed = if open { strip_width } else { 0.0 };
-    app.preview.pdf.reserve_strip(fixed);
     let (rects, ratio) = app.preview.pdf.lay_out(&pages, area.w - fixed);
     let (scroll, scroll_x, height) = (
         app.preview.pdf.scroll,

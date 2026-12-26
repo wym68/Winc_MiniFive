@@ -167,6 +167,36 @@ fn searching_the_outline_jumps_and_keeps_collapsed_entries() {
     assert_eq!(app.focus, Focus::Editor);
 }
 
+#[test]
+fn a_pdf_keeps_its_place_when_the_side_bar_opens_or_closes() {
+    let mut app = contents_app("pdf-side-bar");
+    // 侧栏收起、打开各一次，返回每次之后的阅读位置和滚动位置。
+    let toggle_twice = |app: &mut App| {
+        [(); 2].map(|()| {
+            let width = app.preview.pdf.area.w;
+            app.toggle_sidebar();
+            paint(app);
+            assert_ne!(app.preview.pdf.area.w, width);
+            (app.pdf_reading().unwrap(), app.preview.pdf.scroll)
+        })
+    };
+    app.preview.pdf.scroll_to_place(2, 0.25);
+    paint(&mut app);
+    // 上次绘制之后的滚动也计入。
+    app.preview.pdf.scroll += 40.0;
+    let page = app.preview.pdf.scroll;
+    let places = toggle_twice(&mut app);
+    assert!((places[1].1 - page).abs() < 1.0, "{places:?}");
+    let ((first, a), (second, b)) = (places[0].0, places[1].0);
+    assert_eq!((first, second), (2, 2));
+    assert!(a > 0.25 && (a - b).abs() < 0.001, "{places:?}");
+
+    // 位于文档开头时仍在开头。
+    app.preview.pdf.scroll = 0.0;
+    paint(&mut app);
+    assert!(toggle_twice(&mut app).iter().all(|(_, y)| *y == 0.0));
+}
+
 /// 每行一个词的一页文字，行宽 400、行高 20，左上角为 (100, 100)；页面大小同 [`contents_app`]。
 fn text_page(lines: &[&str]) -> String {
     let tag = |name: &str, y: usize| {

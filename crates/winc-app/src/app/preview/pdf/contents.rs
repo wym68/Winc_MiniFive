@@ -159,13 +159,6 @@ impl PdfPreview {
     pub(crate) fn strip_fits(&self) -> bool {
         matches!(&self.pages, Some(Ok(pages)) if pages.len() > 1) && self.area.w >= STRIP_MIN_AREA
     }
-
-    /// 记下正文左侧为左栏留出的宽度 `width`。宽度改变后正文重新排版，保持当前阅读位置。
-    pub(crate) fn reserve_strip(&mut self, width: f32) {
-        if std::mem::replace(&mut self.strip_reserved, width) != width {
-            self.restore = self.restore.or(self.place);
-        }
-    }
 }
 
 impl App {
