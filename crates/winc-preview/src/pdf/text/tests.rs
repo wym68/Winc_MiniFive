@@ -1,0 +1,66 @@
+//! `text` 的测试：解析 `pdftotext -bbox-layout` 的输出，不运行 poppler-utils。
+
+use super::*;
+
+/// 一行的标签：左上角为 (`x`, `y`)，高 10 点；`words` 是各词的宽度和转义后的文字，词间隔 3 点。
+fn line(x: f32, y: f32, words: &[(f32, &str)]) -> String {
+    let tag = |name, x: f32, right: f32| {
+        format!(
+            r#"<{name} xMin="{x}" yMin="{y}" xMax="{right}" yMax="{}">"#,
+            y + 10.0
+        )
+    };
+    let mut at = x;
+    let mut out = String::new();
+    for (width, text) in words {
+        out += &format!("{}{text}</word>\n", tag("word", at, at + width));
+        at += width + 3.0;
+    }
+    format!("{}\n{out}</line>\n", tag("line", x, at - 3.0))
+}
+
+/// 段内的换行相连：中文之间不加空格，西文加一个空格，断词去掉连字符；没有排满的行和新的段落保留
+/// 换行。位置与去掉连字符后的文字对应。
+#[test]
+fn wrapped_lines_are_joined_and_real_line_breaks_are_kept() {
+    let blocks = [
+        // 行距较大时一段的首行单独成块。
+        line(0.0, 0.0, &[(100.0, "排版产生的换行不应")]),
+        // 中文一行排满 100 点，末行没有排满；之后缩进的一行是新的一段。
+        [
+            line(0.0, 12.0, &[(40.0, "保留。")]),
+            line(20.0, 24.0, &[(80.0, "新的一段&lt;甲&gt;")]),
+            line(0.0, 36.0, &[(20.0, "乙")]),
+        ]
+        .concat(),
+        [
+            line(0.0, 60.0, &[(47.0, "A"), (50.0, "transfor-")]),
+            line(0.0, 72.0, &[(47.0, "mation"), (50.0, "&amp;lt;")]),
+            line(0.0, 84.0, &[(20.0, "end")]),
+        ]
+        .concat(),
+    ];
+    let blocks: String = blocks.map(|b| format!("<block>\n{b}</block>\n")).concat();
+    let output = format!("<page width=\"100\" height=\"200\">\n{blocks}</page>\n");
+    let size = PageSize {
+        width: 100.0,
+        height: 200.0,
+    };
+    let pages = PageText::parse(&output, &[size]).unwrap();
+    let page = &pages[0];
+    assert_eq!(
+        page.text(),
+        "排版产生的换行不应保留。\n新的一段<甲> 乙\nA transformation &lt; end"
+    );
+
+    // 断词的后一半选中第二行，选出的文字与所选的位置一致。
+    let at = page.offset_at(0.0, 77.0 / 200.0);
+    let end = page.offset_at(0.47, 77.0 / 200.0);
+    assert_eq!(page.slice(at..end), "mation");
+    let areas = page.areas(at - 1..end);
+    assert_eq!(areas.len(), 2);
+    assert!(areas[0].right < 1.0 && areas[1].left == 0.0);
+    // 点在短行的右侧时取这一行，不取上一行。
+    assert_eq!(page.offset_at(0.9, 17.0 / 200.0), 12);
+    assert!(PageText::parse(&output, &[size, size]).is_none());
+}

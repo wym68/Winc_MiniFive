@@ -1,19 +1,22 @@
 //! PDF 的逐页渲染：用系统的 PDF 渲染器（macOS 的 CoreGraphics、Windows 的
-//! `Windows.Data.Pdf`）把一页画成指定大小的位图，只做预览，不解析文字和链接。其他平台（Linux、
+//! `Windows.Data.Pdf`）把一页画成指定大小的位图，只做预览，不解析链接。其他平台（Linux、
 //! BSD）调用 poppler-utils 的命令行工具 `pdfinfo`、`pdftoppm`，没有安装时打开文档返回提示安装的
-//! 原因。目录（书签）由 [`outline`] 直接读文件得到。
+//! 原因；这些平台上还可以读出各页的文字（[`TextSource`]）。目录（书签）由 [`outline`] 直接读文件得到。
 //!
 //! 按路径打开时只读取页数和各页大小。远端主机上的文件整份读进内存（[`read`]）后打开。Windows
 //! 按路径打开时，文档存续期间系统映射着整个文件，其他程序无法改写它。系统的 PDF 对象只能在打开
 //! 文档的线程上使用（[`Document`]），调用方通常为每个 PDF 启动一个渲染线程。
 
+use std::ops::Range;
 use std::path::Path;
 
 use crate::image::Pixels;
 
 mod objects;
 mod outline;
+mod text;
 pub use outline::{OutlineItem, outline, read_outline};
+pub use text::{Area, PageText};
 
 #[cfg(target_os = "macos")]
 mod mac;
@@ -101,6 +104,23 @@ pub struct Document {
     pages: Vec<PageSize>,
 }
 
+/// 读取各页文字的入口，可以交给其他线程；文档关闭后仍然有效。
+pub struct TextSource(TextReader);
+
+/// 读出一段页的文字。
+type TextReader = Box<dyn Fn(Range<usize>) -> Result<Vec<PageText>, String> + Send>;
+
+impl TextSource {
+    /// 读出 `pages`（从 0 起）各页的文字。
+    ///
+    /// # Errors
+    ///
+    /// 页号超出范围、工具没有安装或运行失败时返回给用户看的原因。
+    pub fn read(&self, pages: Range<usize>) -> Result<Vec<PageText>, String> {
+        (self.0)(pages)
+    }
+}
+
 impl Document {
     /// 打开本机的 PDF 文件 `path`，读出页数和各页大小。
     ///
@@ -131,6 +151,18 @@ impl Document {
             return Err(winc_i18n::t!("preview-pdf-empty").to_owned());
         }
         Ok(Document { inner, pages })
+    }
+
+    /// 读取文字的入口；系统的渲染器不提供文字的平台（macOS、Windows）上为 `None`。
+    pub fn text_source(&self) -> Option<TextSource> {
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            None
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            Some(TextSource(self.inner.text_reader()))
+        }
     }
 
     /// 各页的大小，按页序排列；至少有一页。

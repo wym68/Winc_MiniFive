@@ -140,6 +140,8 @@ preview-epub-chapter-damaged = 无法读取「{ $name }」：文件已损坏
 
 preview-pdf-needs-poppler = 安装 poppler-utils 后才能预览 PDF
 preview-pdf-invalid = 不是有效的 PDF 文件
+preview-pdf-text-needs-poppler = 缺少 pdftotext，安装 poppler-utils 后才能选择和查找 PDF 中的文字
+preview-pdf-text-failed = 无法读取 PDF 中的文字
 preview-pdf-zoom = PDF 缩放 { $zoom }%
 preview-pdf-page = 第 { $page } / { $total } 页
 preview-pdf-strip-pages = 缩略图

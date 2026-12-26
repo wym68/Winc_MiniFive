@@ -1,23 +1,27 @@
 //! macOS 与 Windows 以外的平台（Linux、BSD）上用 poppler-utils 的命令行工具打开和渲染 PDF。
 //!
 //! `pdfinfo` 读出页数和各页的裁切框大小、旋转角度，`pdftoppm` 把一页按裁切框渲染成 PPM 位图，
-//! 从标准输出读回。工具作为子进程运行，不链接 Poppler 的库，没有安装时返回提示安装的原因。
+//! 从标准输出读回，`pdftotext` 读出文字和位置。工具作为子进程运行，不链接 Poppler 的库，没有安装时返回提示安装的原因。
 //! 所用的参数在多年前的 Poppler 版本中已经存在，发行版自带的旧版本同样可用。
 //!
-//! 内存中的 PDF 先写进本进程私有的临时文件，由文档持有，文档释放时删除。
+//! 内存中的 PDF 先写进本进程私有的临时文件，由文档和读取文字的入口共同持有，
+//! 都释放后删除。
 
 use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use winc_i18n::t;
 
-use super::PageSize;
+use super::{PageSize, PageText, TextReader};
 use crate::image::Pixels;
 
 /// 读取 `pdfinfo` 输出的字节数上限。每页约 70 字节，足够容纳几十万页。
 const MAX_INFO: u64 = 64 << 20;
+
+/// 读取 `pdftotext` 一次输出的字节数上限。
+const MAX_TEXT: u64 = 64 << 20;
 
 /// `pdftoppm` 输出的位图每条边最多比请求的大小多出的像素：按分辨率换算时的舍入误差。
 const SLACK: u32 = 2;
@@ -36,17 +40,21 @@ pub(super) fn remove_temporary() {
     }
 }
 
+/// 交给工具的 PDF 文件。
+struct File {
+    path: PathBuf,
+    /// `path` 是否是由内存中的内容写成的临时文件，是时随之删除。
+    temporary: bool,
+}
+
 /// 用 poppler-utils 打开的 PDF 文档。
 pub(super) struct Document {
-    /// 交给工具的文件路径。
-    path: PathBuf,
-    /// `path` 是否是由内存中的内容写成的临时文件，是时随文档删除。
-    temporary: bool,
+    file: Arc<File>,
     /// 各页显示时的大小，用来换算渲染的分辨率。
     pages: Vec<PageSize>,
 }
 
-impl Drop for Document {
+impl Drop for File {
     fn drop(&mut self) {
         if self.temporary {
             let _ = winc_backend::fs::remove_file(&self.path);
@@ -67,10 +75,9 @@ impl Document {
         } else {
             path.to_owned()
         };
-        Self::read(Document {
+        Self::read(File {
             path,
             temporary: false,
-            pages: Vec::new(),
         })
     }
 
@@ -86,29 +93,28 @@ impl Document {
             winc_backend::local::create_temporary(&dir, "pdf", true).map_err(|e| e.to_string())?;
         live.push(path.clone());
         drop(paths);
-        // 先建文档再写入：写入失败时临时文件随文档删除。
-        let doc = Document {
+        // 先建立持有者再写入：写入失败时临时文件随之删除。
+        let doc = File {
             path,
             temporary: true,
-            pages: Vec::new(),
         };
         file.write_all(bytes).map_err(|e| e.to_string())?;
         drop(file);
         Self::read(doc)
     }
 
-    /// 用 `pdfinfo` 读出 `doc` 的各页大小。
-    fn read(mut doc: Document) -> Result<(Document, Vec<PageSize>), String> {
+    /// 用 `pdfinfo` 读出 `file` 的各页大小。
+    fn read(file: File) -> Result<(Document, Vec<PageSize>), String> {
         let invalid = || t!("preview-pdf-invalid").to_owned();
         // 标准错误和标准输出走同一条管道：打不开文件时由其中的提示认出需要密码的文件。
         let (output, writer) = std::io::pipe().map_err(|_| invalid())?;
         let mut command = tool("pdfinfo");
         command
             .args(["-f", "1", "-l", LAST_PAGE])
-            .arg(&doc.path)
+            .arg(&file.path)
             .stdout(writer.try_clone().map_err(|_| invalid())?)
             .stderr(writer);
-        let mut running = Running::spawn(command, invalid)?;
+        let mut running = Running::spawn(command, t!("preview-pdf-needs-poppler"), invalid)?;
         let mut out = Vec::new();
         output
             .take(MAX_INFO + 1)
@@ -119,8 +125,36 @@ impl Document {
             return Err(open_error(&text));
         }
         let pages = parse_info(&text).ok_or_else(invalid)?;
-        doc.pages.clone_from(&pages);
+        let doc = Document {
+            file: Arc::new(file),
+            pages: pages.clone(),
+        };
         Ok((doc, pages))
+    }
+
+    /// 返回读取各页文字的函数，可以交给其他线程。
+    pub(super) fn text_reader(&self) -> TextReader {
+        let (file, sizes) = (Arc::clone(&self.file), self.pages.clone());
+        Box::new(move |pages| {
+            let failed = || t!("preview-pdf-text-failed").to_owned();
+            let sizes = sizes.get(pages.clone()).ok_or_else(failed)?;
+            let mut command = tool("pdftotext");
+            command
+                .args(["-f", &(pages.start + 1).to_string()])
+                .args(["-l", &pages.end.to_string()])
+                .args(["-cropbox", "-bbox-layout", "-enc", "UTF-8"])
+                .arg(&file.path)
+                .arg("-");
+            let mut running =
+                Running::spawn(command, t!("preview-pdf-text-needs-poppler"), failed)?;
+            let mut out = Vec::new();
+            let stdout = running.0.stdout.take().ok_or_else(failed)?;
+            (stdout.take(MAX_TEXT + 1).read_to_end(&mut out)).map_err(|_| failed())?;
+            if out.len() as u64 > MAX_TEXT || !running.success() {
+                return Err(failed());
+            }
+            PageText::parse(&String::from_utf8_lossy(&out), sizes).ok_or_else(failed)
+        })
     }
 
     /// 把第 `index` 页画成 `width × height` 像素的位图。
@@ -143,8 +177,8 @@ impl Document {
             .args(["-f", &number, "-l", &number, "-cropbox"])
             .args(["-r", &dpi.to_string()])
             .args(["-W", &width.to_string(), "-H", &height.to_string()])
-            .arg(&self.path);
-        let mut running = Running::spawn(command, failed)?;
+            .arg(&self.file.path);
+        let mut running = Running::spawn(command, t!("preview-pdf-needs-poppler"), failed)?;
         let stdout = running.0.stdout.take().ok_or_else(failed)?;
         let pixels = read_ppm(&mut BufReader::new(stdout), width, height).ok_or_else(failed)?;
         // 读完位图后标准输出随即关闭：工具若还要输出，写入失败后退出，不会一直阻塞。
@@ -173,13 +207,15 @@ fn tool(program: &str) -> Command {
 struct Running(Child);
 
 impl Running {
-    /// 启动 `command`。工具没有安装时返回提示安装的原因，其他错误返回 `other()`。
-    fn spawn(mut command: Command, other: impl Fn() -> String) -> Result<Running, String> {
+    /// 启动 `command`。工具没有安装时返回原因 `missing`，其他错误返回 `other()`。
+    fn spawn(
+        mut command: Command,
+        missing: &str,
+        other: impl Fn() -> String,
+    ) -> Result<Running, String> {
         match command.spawn() {
             Ok(child) => Ok(Running(child)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                Err(t!("preview-pdf-needs-poppler").to_owned())
-            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(missing.to_owned()),
             Err(_) => Err(other()),
         }
     }
