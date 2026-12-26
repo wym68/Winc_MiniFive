@@ -63,6 +63,7 @@ impl App {
             Focus::SettingsSearch => Some(&mut self.settings.search),
             Focus::LogFilter => Some(&mut self.git.log.filter),
             Focus::TreeFilter => self.panels.tree.filter.as_mut(),
+            Focus::PdfSearch => Some(&mut self.preview.pdf.contents.filter),
             Focus::LogBranchSearch => Some(&mut self.git.log.branch_filter),
             Focus::Dialog => self.overlays.form_dialog.as_mut().map(|d| match d.focus {
                 winc_layout::DialogPart::Second => &mut d.second,
@@ -88,6 +89,7 @@ impl App {
             | Focus::Settings
             | Focus::CommitList
             | Focus::Outline
+            | Focus::PdfContents
             | Focus::Terminal
             | Focus::SidebarPage
             | Focus::PanelPage
@@ -131,6 +133,7 @@ impl App {
                 Focus::Setting => self.settings_live_font(),
                 Focus::LogFilter => self.log_filter_changed(),
                 Focus::TreeFilter => self.tree_filter_changed(),
+                Focus::PdfSearch => self.pdf_contents_filter_changed(),
                 Focus::LogBranchSearch => self.log_branch_search_changed(),
                 Focus::TerminalFind => self.terminal_find_changed(),
                 Focus::SettingsSearch => self.settings_search_changed(),

@@ -610,6 +610,7 @@ impl App {
                 let area = self.preview.pdf.area;
                 if let Some(thumb) = scrollbar_thumb(area, 0.0, self.preview.pdf.height) {
                     let max = self.preview.pdf.max_scroll();
+                    self.preview.pdf.contents.selected = None;
                     self.preview.pdf.scroll =
                         scroll_for_thumb(area.y, area.h, thumb.h, y, grab, max);
                     self.request_redraw();

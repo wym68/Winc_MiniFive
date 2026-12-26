@@ -644,6 +644,10 @@ impl App {
         if matches!(self.focus, Focus::LogFilter | Focus::LogBranchSearch) && !self.log_active() {
             self.focus = Focus::Editor;
         }
+        let in_contents = matches!(self.focus, Focus::PdfContents | Focus::PdfSearch);
+        if in_contents && !self.pdf_contents_shown() {
+            self.focus = Focus::Editor;
+        }
         self.settle_command_popup();
         self.sync_ime_focus_change();
     }

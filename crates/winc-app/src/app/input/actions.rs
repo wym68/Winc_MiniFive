@@ -311,7 +311,11 @@ impl App {
                 self.set_focus(Focus::SearchDialog);
                 self.run_field_action(SelectAll);
             }
-            SelectAll if matches!(self.focus, Focus::Outline | Focus::Settings | Focus::Debug) => {}
+            SelectAll
+                if matches!(
+                    self.focus,
+                    Focus::Outline | Focus::PdfContents | Focus::Settings | Focus::Debug
+                ) => {}
             SelectAll if self.markdown_focused() => self.markdown_select_all(),
             SelectAll if self.table_focused() => self.table_select_all(),
             SelectAll if self.focus == Focus::Tree => {
@@ -515,6 +519,15 @@ impl App {
             // 文件树中 `⌘F` 是文件树的过滤框。
             Find if matches!(self.focus, Focus::Tree | Focus::TreeFilter) => {
                 self.open_tree_filter()
+            }
+            // PDF 的目录中 `⌘F` 是目录搜索框；目录为空时没有搜索框。
+            Find if matches!(self.focus, Focus::PdfContents | Focus::PdfSearch) => {
+                let contents = &mut self.preview.pdf.contents;
+                contents.filter.select_all();
+                if !contents.items.is_empty() {
+                    self.set_focus(Focus::PdfSearch);
+                }
+                self.request_redraw();
             }
             // 焦点在终端、终端查找框或终端标签的改名框中时，查找命令作用于终端，改名先提交。
             Find | FindNext | FindPrevious

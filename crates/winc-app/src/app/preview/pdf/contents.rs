@@ -6,12 +6,16 @@
 use std::collections::HashSet;
 
 use cpui_render::Rect;
+use winc_editor::DocumentId;
 use winc_editor::symbols::Symbol;
 use winc_preview::pdf::OutlineItem;
 
 use super::PdfPreview;
 use crate::app::workspace::outline::{contents_symbols, symbol_paths};
-use crate::app::{App, Drag, outline_has_children};
+use crate::app::{App, Drag, Focus, outline_has_children};
+use crate::field::TextField;
+
+mod keys;
 
 /// 缩略图栏的宽度（逻辑像素）。
 const THUMBS_WIDTH: f32 = 136.0;
@@ -37,6 +41,8 @@ pub enum ContentsTarget {
     Arrow(usize),
     /// 一个条目，值同上。
     Row(usize),
+    /// 目录搜索框。
+    Search,
     /// 目录栏的右边缘，拖动时调整宽度。
     Edge,
 }
@@ -52,7 +58,13 @@ pub struct Contents {
     paths: Vec<String>,
     /// 已收起的条目的路径。
     collapsed: HashSet<String>,
-    /// 上次滚动到可见的当前条目：当前条目改变时才再次滚动，用户滚动目录后不被拉回。
+    /// 目录搜索框。
+    pub filter: TextField,
+    /// 过滤后列出的条目；没有过滤时为空。
+    filtered: Vec<usize>,
+    /// 键盘选中或刚点击的条目；正文滚动后为 `None`，突出显示当前读到的条目。
+    pub(in crate::app) selected: Option<usize>,
+    /// 上次滚动到可见的突出显示的条目：它改变时才再次滚动，用户滚动目录后不被拉回。
     pub(super) revealed: Option<usize>,
     /// 正在拖动右边缘时的宽度（逻辑像素），松开后记入状态文件。
     drag_width: Option<f32>,
@@ -65,7 +77,7 @@ impl Contents {
         self.items = contents_symbols(entries);
         self.tops = outline.iter().map(|i| i.top.unwrap_or(0.0)).collect();
         self.paths = symbol_paths(&self.items);
-        self.revealed = None;
+        self.apply_filter();
     }
 
     /// 第 `i` 个条目是否已收起。
@@ -73,8 +85,12 @@ impl Contents {
         self.collapsed.contains(&self.paths[i])
     }
 
-    /// 依次列出的条目（[`Contents::items`] 的下标）：收起的条目的下级不列出。
+    /// 依次列出的条目（[`Contents::items`] 的下标）：收起的条目的下级不列出。过滤时列出匹配的条目
+    /// 和它们的各级上级，忽略收起状态。
     pub(crate) fn rows(&self) -> Vec<usize> {
+        if self.filtering() {
+            return self.filtered.clone();
+        }
         let mut rows = Vec::new();
         let mut hidden_below = None;
         for (i, item) in self.items.iter().enumerate() {
@@ -90,6 +106,40 @@ impl Contents {
         rows
     }
 
+    /// 是否正在按搜索框中的文字过滤。
+    pub(crate) fn filtering(&self) -> bool {
+        !self.filter.text().is_empty()
+    }
+
+    /// 第 `i` 个条目的标题是否匹配搜索框中的文字（不区分大小写）。
+    pub(crate) fn is_match(&self, i: usize) -> bool {
+        let query = self.filter.text().to_lowercase();
+        self.items[i].name.to_lowercase().contains(&query)
+    }
+
+    /// 按搜索框中的文字重新过滤，并选中第一个匹配的条目。
+    fn apply_filter(&mut self) {
+        self.filtered.clear();
+        self.selected = None;
+        self.revealed = None;
+        if !self.filtering() {
+            return;
+        }
+        // 当前条目的各级上级中还没有列出的。
+        let mut above: Vec<usize> = Vec::new();
+        for i in 0..self.items.len() {
+            let depth = self.items[i].depth;
+            above.retain(|&a| self.items[a].depth < depth);
+            if self.is_match(i) {
+                self.filtered.append(&mut above);
+                self.filtered.push(i);
+                self.selected = self.selected.or(Some(i));
+            } else {
+                above.push(i);
+            }
+        }
+    }
+
     /// 收起或展开第 `i` 个条目。
     fn toggle(&mut self, i: usize) {
         let path = &self.paths[i];
@@ -100,6 +150,11 @@ impl Contents {
 }
 
 impl PdfPreview {
+    /// 预览的是否为文档 `id`。
+    fn shows(&self, id: DocumentId) -> bool {
+        self.doc.is_some_and(|(doc, _)| doc == id)
+    }
+
     /// 左栏是否放得下：不止一页，且预览区域不过窄。
     pub(crate) fn strip_fits(&self) -> bool {
         matches!(&self.pages, Some(Ok(pages)) if pages.len() > 1) && self.area.w >= STRIP_MIN_AREA
@@ -162,11 +217,32 @@ impl App {
         }
     }
 
-    /// 突出显示的条目：已经读到的最后一项，它被收起的上级挡住时为该上级。`rows` 是列出的条目。
+    /// 当前标签是否正在预览 PDF。
+    pub(in crate::app) fn pdf_active(&self) -> bool {
+        (self.editor.active()).is_some_and(|doc| self.preview.pdf.shows(doc.id))
+    }
+
+    /// 当前标签是否在左栏中显示着目录；目录和搜索框只在这时可以持有焦点。
+    pub(in crate::app) fn pdf_contents_shown(&self) -> bool {
+        self.pdf_active()
+            && self.state.pdf_strip_outline
+            && !self.state.pdf_thumbnails_hidden
+            && self.preview.pdf.strip_fits()
+    }
+
+    /// 突出显示的条目：选中的条目，没有时为已经读到的最后一项，它被收起的上级挡住时为该上级。
+    /// `rows` 是列出的条目。
     pub(crate) fn pdf_contents_highlight(&self, rows: &[usize]) -> Option<usize> {
         let contents = &self.preview.pdf.contents;
+        if let Some(selected) = contents.selected.filter(|i| rows.contains(i)) {
+            return Some(selected);
+        }
         let marks = (contents.items.iter().zip(&contents.tops)).map(|(s, &top)| (s.line, top));
         let at = self.pdf_reached(marks)?;
+        // 过滤后的列表中，前面的一行不一定是它的上级。
+        if contents.filtering() {
+            return rows.contains(&at).then_some(at);
+        }
         rows.iter().rev().copied().find(|&i| i <= at)
     }
 
@@ -207,9 +283,13 @@ impl App {
             ContentsTarget::Thumbnails => self.show_pdf_outline(false),
             ContentsTarget::Outline => self.show_pdf_outline(true),
             ContentsTarget::Arrow(i) => self.preview.pdf.contents.toggle(i),
-            ContentsTarget::Row(i) => self.jump_to_pdf_contents(i),
-            // 拖动和双击需要指针的位置，见 `press_pdf_strip_edge`。
-            ContentsTarget::Edge => {}
+            ContentsTarget::Row(i) => {
+                self.set_focus(Focus::PdfContents);
+                self.jump_to_pdf_contents(i);
+                self.preview.pdf.contents.selected = Some(i);
+            }
+            // 这两处需要指针的位置，见 `press_pdf_strip_edge` 和 `click_field`。
+            ContentsTarget::Search | ContentsTarget::Edge => {}
         }
         self.request_redraw();
     }

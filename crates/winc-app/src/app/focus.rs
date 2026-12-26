@@ -55,6 +55,10 @@ pub enum Focus {
     CommitList,
     /// 文件视图底部大纲的符号列表。
     Outline,
+    /// PDF 预览左栏中的目录。
+    PdfContents,
+    /// PDF 预览左栏中的目录搜索框。
+    PdfSearch,
     /// 日志标签列表标题栏的筛选输入框。
     LogFilter,
     /// 日志标签左侧标题栏的分支、标签搜索输入框。
@@ -94,6 +98,7 @@ impl Focus {
                 | Focus::Settings
                 | Focus::CommitList
                 | Focus::Outline
+                | Focus::PdfContents
                 | Focus::Terminal
                 | Focus::SidebarPage
                 | Focus::PanelPage

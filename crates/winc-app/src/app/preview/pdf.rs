@@ -898,9 +898,11 @@ impl App {
                 .is_some_and(Unsupported::reads_as_pages)
                 || d.preview_mode() == winc_editor::PreviewMode::Preview
         });
-        if self.preview.pdf.doc.is_none() || !whole {
-            return false;
-        }
+        self.preview.pdf.doc.is_some() && whole && self.pdf_scroll_key(key)
+    }
+
+    /// 按 `key` 滚动 PDF 预览，返回是否为滚动用的按键。
+    fn pdf_scroll_key(&mut self, key: &Key) -> bool {
         // 翻一屏时与上一屏重叠一段，翻页后仍能看到上一屏末尾的内容。
         let page = (self.preview.pdf.area.h - ARROW_STEP * 2.0).max(ARROW_STEP);
         let y = self.preview.pdf.scroll;
@@ -928,6 +930,7 @@ impl App {
     /// 把 PDF 预览横向滚动 `dx`、竖直滚动 `dy`（逻辑像素，向右、向下滚动为负）。
     pub(crate) fn scroll_pdf_by(&mut self, dx: f32, dy: f32) {
         let pdf = &mut self.preview.pdf;
+        pdf.contents.selected = None;
         pdf.scroll = (pdf.scroll - dy).clamp(0.0, pdf.max_scroll());
         let across = (pdf.width - pdf.body().w).max(0.0);
         pdf.scroll_x = (pdf.scroll_x - dx).clamp(0.0, across);

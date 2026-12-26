@@ -1,9 +1,11 @@
 //! PDF 预览的测试：翻页、缩放、查找和位置的记录。
 
 use winc_preview::pdf::{OutlineItem, PageSize};
+use winit::keyboard::NamedKey;
 
 use super::*;
 use crate::app::preview::pdf::ContentsTarget;
+use winc_keymap::Action;
 
 /// 预览中的 PDF 可以被其他程序改写，例如 LaTeX、Typst 重新编译：预览不占用文件，改写后按新的
 /// 内容重新打开。回归：Windows 上按路径打开时系统映射着整个文件，改写失败（#609）。
@@ -37,6 +39,7 @@ fn contents_app(name: &str) -> App {
     std::fs::write(&path, "%PDF-1.4\n").unwrap();
     let mut app = app_with(&path, false);
     paint(&mut app);
+    app.advance_pdf();
     let page = PageSize {
         width: 600.0,
         height: 800.0,
@@ -107,4 +110,43 @@ fn the_strip_lists_the_outline_and_jumps_to_its_pages() {
     click_contents(&mut app, ContentsTarget::Thumbnails);
     assert_eq!(app.preview.pdf.page, Some((2, 4)));
     assert!(!app.hits.pdf_thumbs.is_empty());
+}
+
+#[test]
+fn searching_the_outline_jumps_and_keeps_collapsed_entries() {
+    let mut app = contents_app("pdf-contents-search");
+    let press = |app: &mut App, key| {
+        let key = winit::keyboard::Key::Named(key);
+        match app.focus {
+            Focus::PdfSearch => _ = app.pdf_search_key(&key),
+            Focus::PdfContents => app.pdf_contents_key(&key),
+            _ => panic!("焦点不在左栏"),
+        }
+        paint(app);
+    };
+    // 点击条目后，← 收起它，↓ 移到下一行，都不滚动正文。
+    click_contents(&mut app, ContentsTarget::Row(1));
+    press(&mut app, NamedKey::ArrowLeft);
+    press(&mut app, NamedKey::ArrowDown);
+    let collapsed = vec!["Intro", "Methods", "Results"];
+    assert_eq!(listed(&app), (collapsed.clone(), Some("Results")));
+    assert_eq!(app.preview.pdf.page, Some((1, 4)));
+
+    // 搜索收起的条目的下级：一并列出上级，回车跳转。
+    assert!(app.run_action(Action::Find));
+    app.edit_field(|f| {
+        f.set_text("dat");
+        true
+    });
+    assert_eq!(listed(&app), (vec!["Methods", "Data"], Some("Data")));
+    press(&mut app, NamedKey::Enter);
+    assert_eq!(app.focus, Focus::PdfContents);
+    assert_eq!(app.preview.pdf.page, Some((2, 4)));
+
+    // 清空后上级仍是收起的；再按 Esc 焦点回到编辑区。
+    assert!(app.run_action(Action::Find));
+    press(&mut app, NamedKey::Escape);
+    assert_eq!(listed(&app), (collapsed, Some("Methods")));
+    press(&mut app, NamedKey::Escape);
+    assert_eq!(app.focus, Focus::Editor);
 }
