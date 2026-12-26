@@ -141,17 +141,22 @@ impl Text {
         (from.0..=to.0).all(|page| self.pages.contains_key(&page))
     }
 
-    /// 范围 `from..to` 中的文字，页与页之间换行；涉及的页还没有都读出时为 `None`。
-    fn slice(&self, (from, to): (At, At)) -> Option<String> {
+    /// 范围 `from..to` 中的文字，页与页之间换行；`join` 为假时按页面上的行换行。涉及的页还没有都读出
+    /// 时为 `None`。
+    pub(super) fn slice(&self, (from, to): (At, At), join: bool) -> Option<String> {
         let mut text = String::new();
         for page in from.0..=to.0 {
             let start = if page == from.0 { from.1 } else { 0 };
             let end = if page == to.0 { to.1 } else { usize::MAX };
-            let part = self.pages.get(&page)?.slice(start..end);
+            let part = self.pages.get(&page)?;
+            let part = match join {
+                true => part.slice(start..end).to_owned(),
+                false => part.slice_lines(start..end),
+            };
             if !text.is_empty() && !part.is_empty() {
                 text.push('\n');
             }
-            text.push_str(part);
+            text.push_str(&part);
         }
         Some(text)
     }
@@ -345,10 +350,10 @@ impl App {
         }
     }
 
-    /// 返回 PDF 中选中的文字；没有选中，或涉及的页还没有都读出时返回 `None`。
+    /// 返回 PDF 中选中的文字，按设置合并段落内的换行；没有选中，或涉及的页还没有都读出时返回 `None`。
     pub(in crate::app) fn pdf_selected_text(&self) -> Option<String> {
         let text = &self.preview.pdf.text;
-        text.slice(text.range()?)
+        text.slice(text.range()?, self.config.pdf_join_lines != Some(false))
     }
 
     /// 复制 PDF 中选中的文字；文字还没有读出、读取失败或没有文字时说明原因。

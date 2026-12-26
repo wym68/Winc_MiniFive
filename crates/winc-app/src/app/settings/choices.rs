@@ -263,6 +263,13 @@ impl App {
         self.request_redraw();
     }
 
+    /// 设置打开 PDF 时的缩放；正在预览的 PDF 在下一帧改用它，见 [`App::advance_pdf`]。
+    pub(in crate::app) fn set_pdf_zoom(&mut self, choice: winc_config::PdfZoom) {
+        self.config.pdf_zoom = Some(choice);
+        self.save_config();
+        self.request_redraw();
+    }
+
     /// 设置拉取、同步时合并还是变基。
     pub(in crate::app) fn set_pull_mode(&mut self, choice: winc_config::PullMode) {
         self.config.git_pull = Some(choice);

@@ -494,6 +494,13 @@ impl App {
                     self.set_startup_view(choice);
                 }
             }
+            MenuTarget::PdfZoom => {
+                if let MenuCommand::PdfZoom(i) = command
+                    && let Some(&choice) = winc_config::PdfZoom::CHOICES.get(i)
+                {
+                    self.set_pdf_zoom(choice);
+                }
+            }
             MenuTarget::PullMode => {
                 if let MenuCommand::PullMode(i) = command
                     && let Some(&choice) = winc_config::PullMode::ALL.get(i)

@@ -193,6 +193,8 @@ pub struct State {
     /// PDF 预览的左栏显示目录时的宽度（逻辑像素）；`None` 表示没有调整过。所有窗口共用，下次启动
     /// 沿用。
     pub pdf_strip_width: Option<f32>,
+    /// PDF 预览上次使用的缩放（百分比）；`None` 表示没有缩放过。所有窗口共用，下次启动沿用。
+    pub pdf_zoom: Option<f32>,
     /// 深色主题下 PDF 预览是否保持页面原色（白底原图，避免照片反色失真）；默认按深色主题重着色。
     /// 所有窗口共用，下次启动沿用。
     pub pdf_original_colors: bool,
@@ -682,6 +684,7 @@ impl State {
             .unwrap_or(false);
         state.pdf_strip_outline = root.get("pdfStripOutline").and_then(Json::as_bool) == Some(true);
         state.pdf_strip_width = widths::read(root, "pdfStripWidth");
+        state.pdf_zoom = widths::read(root, "pdfZoom");
         state.pdf_original_colors =
             root.get("pdfOriginalColors").and_then(Json::as_bool) == Some(true);
         state.markdown_toc_pinned =
@@ -944,6 +947,7 @@ impl State {
             fields.push(("pdfStripOutline", Json::Bool(true)));
         }
         fields.extend(widths::json("pdfStripWidth", self.pdf_strip_width));
+        fields.extend(widths::json("pdfZoom", self.pdf_zoom));
         if self.pdf_original_colors {
             fields.push(("pdfOriginalColors", Json::Bool(true)));
         }

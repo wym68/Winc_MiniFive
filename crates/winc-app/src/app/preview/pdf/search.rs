@@ -315,7 +315,9 @@ impl App {
 
     /// 选中的文字用作查找内容的预填；跨行或过长时返回 `None`。
     pub(in crate::app) fn pdf_search_seed(&self) -> Option<String> {
-        let text = self.pdf_selected_text()?;
+        let text = &self.preview.pdf.text;
+        // 查找在合并后的文字上进行。
+        let text = text.slice(text.range()?, true)?;
         let usable = !text.is_empty() && !text.contains('\n') && text.chars().count() < 200;
         usable.then_some(text)
     }

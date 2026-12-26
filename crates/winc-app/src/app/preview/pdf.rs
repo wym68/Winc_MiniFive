@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
 use cpui_render::Rect;
+use winc_config::PdfZoom;
 use winc_editor::{DocumentId, Unsupported};
 use winc_preview::image::Pixels;
 use winc_preview::pdf::{Document, Link, OutlineItem, PageSize, PageText, TextSource};
@@ -325,8 +326,10 @@ pub(crate) struct PdfPreview {
     pub scroll: f32,
     /// 上一帧排出的内容总高度（逻辑像素），滚动时按它限制范围。
     pub height: f32,
-    /// 缩放倍数（见 `ZOOMS`）；换文档时保留，重启后恢复为 1。
+    /// 缩放倍数（见 `ZOOMS`）；换文档时保留，启动后和设置改变后取设置中的默认缩放。
     pub zoom: f32,
+    /// `zoom` 已经采用的默认缩放；与设置不同时重新采用。
+    zoom_default: Option<PdfZoom>,
     /// 横向滚动位置和上一帧排出的内容宽度（逻辑像素）；页面比区域宽时可以横向滚动。
     pub scroll_x: f32,
     pub width: f32,
@@ -393,6 +396,7 @@ impl Default for PdfPreview {
             page: None,
             height: 0.0,
             zoom: 1.0,
+            zoom_default: None,
             scroll_x: 0.0,
             width: 0.0,
             pinch: 0.0,
@@ -450,6 +454,24 @@ impl PdfPreview {
             self.previous.clear();
             self.thumbs.clear();
             self.requested.clear();
+        }
+    }
+
+    /// 采用设置中的默认缩放 `choice`，`last` 为上次使用的缩放（百分比）。`choice` 与上次采用的相同时
+    /// 保留用户调整过的倍数。
+    fn adopt_zoom(&mut self, choice: PdfZoom, last: Option<f32>) {
+        if self.zoom_default.replace(choice) == Some(choice) {
+            return;
+        }
+        let percent = match choice {
+            PdfZoom::Percent(zoom) => f32::from(zoom),
+            PdfZoom::Last => last.unwrap_or(100.0),
+        };
+        let zoom = (percent / 100.0).clamp(ZOOM_RANGE.0, ZOOM_RANGE.1);
+        if zoom != self.zoom {
+            self.zoom = zoom;
+            self.zoom_motion = None;
+            self.restore = self.restore.or(self.place);
         }
     }
 
@@ -665,6 +687,8 @@ impl App {
     ///
     /// 每次绘制前调用。
     pub(crate) fn advance_pdf(&mut self) {
+        let zoom = self.config.pdf_zoom.unwrap_or_default();
+        self.preview.pdf.adopt_zoom(zoom, self.state.pdf_zoom);
         // 没有显示就切走了的跳转不再执行。
         let here = self.editor.active().and_then(|d| d.path.as_ref());
         if (self.preview.pdf.goto.as_ref()).is_some_and(|(path, ..)| Some(path) != here) {
@@ -1065,8 +1089,14 @@ impl App {
                 }
             }
         }
-        let percent = (self.preview.pdf.zoom * 100.0).round().to_string();
-        self.flash(winc_i18n::t!("preview-pdf-zoom", zoom = percent));
+        let percent = (self.preview.pdf.zoom * 100.0).round();
+        if zoom != old {
+            self.update_state(move |state| state.pdf_zoom = Some(percent));
+        }
+        self.flash(winc_i18n::t!(
+            "preview-pdf-zoom",
+            zoom = percent.to_string()
+        ));
         self.request_redraw();
         true
     }

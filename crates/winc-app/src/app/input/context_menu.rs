@@ -473,6 +473,9 @@ pub enum MenuCommand {
     /// 设置中「启动页面」菜单的一项，参数为 [`StartupView::ALL`](winc_config::StartupView::ALL)
     /// 中的序号（从 0 起）。
     StartupView(usize),
+    /// 设置中 PDF「默认缩放」菜单的一项，参数为 [`PdfZoom::CHOICES`](winc_config::PdfZoom::CHOICES)
+    /// 中的序号（从 0 起）。
+    PdfZoom(usize),
     /// 设置中「拉取方式」菜单的一项，参数为 [`PullMode::ALL`](winc_config::PullMode::ALL) 中的
     /// 序号（从 0 起）。
     PullMode(usize),

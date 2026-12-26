@@ -424,7 +424,11 @@ impl SettingsPage {
                     vec![S::LatexPath, S::LatexFocus],
                 ),
             ],
-            SettingsPage::Pdf => vec![group(t!("settings-group-links"), vec![S::PdfConfirmLinks])],
+            SettingsPage::Pdf => vec![
+                group(t!("settings-group-display"), vec![S::PdfZoom]),
+                group(t!("settings-group-text"), vec![S::PdfJoinLines]),
+                group(t!("settings-group-links"), vec![S::PdfConfirmLinks]),
+            ],
             SettingsPage::Terminal => {
                 let mut behavior = vec![
                     S::TerminalCopyOnSelect,
@@ -797,7 +801,7 @@ impl Setting {
             | S::LatexPath
             | S::LatexFocus
             | S::SplitPreviewPosition => SettingsPage::Markdown,
-            S::PdfConfirmLinks => SettingsPage::Pdf,
+            S::PdfZoom | S::PdfJoinLines | S::PdfConfirmLinks => SettingsPage::Pdf,
             S::MarkdownImageFolder | S::MarkdownImageName => SettingsPage::Markdown,
             S::TrimTrailingWhitespace | S::InsertFinalNewline => SettingsPage::Format,
             S::FormatOnSave | S::FixOnSave | S::SkipOnSave | S::FormatCommand(_) => {

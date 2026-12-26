@@ -88,6 +88,7 @@ impl App {
             Setting::MarkdownShortcuts => self.config.markdown_shortcuts != Some(false),
             Setting::MarkdownFocus => self.config.markdown_focus == Some(true),
             Setting::LatexFocus => self.config.latex_focus == Some(true),
+            Setting::PdfJoinLines => self.config.pdf_join_lines != Some(false),
             Setting::PdfConfirmLinks => self.config.pdf_confirm_links != Some(false),
             Setting::MarkdownTypewriter => self.config.markdown_typewriter == Some(true),
             Setting::MarkdownSelectionToolbar => {
@@ -297,6 +298,7 @@ impl App {
             Setting::MarkdownShortcuts => self.config.markdown_shortcuts = Some(on),
             Setting::MarkdownFocus => self.config.markdown_focus = Some(on),
             Setting::LatexFocus => self.config.latex_focus = Some(on),
+            Setting::PdfJoinLines => self.config.pdf_join_lines = Some(on),
             Setting::PdfConfirmLinks => {
                 self.config.pdf_confirm_links = Some(on);
                 // 关闭时清除各文档「不再询问」的选择：以后重新开启时，对所有文档都询问。

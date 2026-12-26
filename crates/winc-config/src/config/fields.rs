@@ -416,9 +416,6 @@ const LATEX: &[Field] = &[
     bool_field!("focusMode", latex_focus),
 ];
 
-/// `pdf` 一节。
-const PDF: &[Field] = &[bool_field!("confirmLinks", pdf_confirm_links)];
-
 /// `update` 一节。
 const UPDATE: &[Field] = &[bool_field!("autoCheck", update_auto_check)];
 
@@ -1027,6 +1024,8 @@ mod keyboard;
 use keyboard::KEYBOARD;
 mod network;
 use network::NETWORK;
+mod pdf;
+use pdf::PDF;
 mod terminal;
 mod window;
 use window::WINDOW;

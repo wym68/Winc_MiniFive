@@ -172,6 +172,16 @@ pub fn startup_view_label(choice: winc_config::StartupView) -> &'static str {
     }
 }
 
+/// 返回打开 PDF 时的缩放 `choice` 在设置中显示的名称。
+pub fn pdf_zoom_label(choice: winc_config::PdfZoom) -> String {
+    use winc_config::PdfZoom::{Last, Percent};
+    match choice {
+        Percent(100) => t!("settings-pdf-zoom-fit").to_owned(),
+        Percent(zoom) => format!("{zoom}%"),
+        Last => t!("settings-pdf-zoom-last").to_owned(),
+    }
+}
+
 /// 返回复制路径的分隔符 `choice` 在设置中显示的名称。
 pub fn path_separator_label(choice: winc_config::PathSeparator) -> &'static str {
     use winc_config::PathSeparator::{Auto, Backslash, Slash};

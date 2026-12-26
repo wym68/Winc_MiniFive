@@ -267,6 +267,9 @@ impl App {
                 })
                 .map(|(i, _)| MenuEntry::Item(MenuCommand::StartupView(i), true))
                 .collect(),
+            MenuTarget::PdfZoom => (0..winc_config::PdfZoom::CHOICES.len())
+                .map(|i| MenuEntry::Item(MenuCommand::PdfZoom(i), true))
+                .collect(),
             MenuTarget::PullMode => (0..winc_config::PullMode::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::PullMode(i), true))
                 .collect(),
@@ -1346,6 +1349,7 @@ impl App {
                 | MenuTarget::VimKey(_)
                 | MenuTarget::OpenWorktree
                 | MenuTarget::PullMode
+                | MenuTarget::PdfZoom
                 | MenuTarget::StartupView
                 | MenuTarget::AiProtocol
                 | MenuTarget::Proxy
@@ -1383,6 +1387,7 @@ impl App {
             MenuTarget::VimClipboard => Some(Setting::VimClipboard),
             MenuTarget::VimKey(c) => Some(Setting::VimKey(c)),
             MenuTarget::OpenWorktree => Some(Setting::GitOpenWorktree),
+            MenuTarget::PdfZoom => Some(Setting::PdfZoom),
             MenuTarget::PullMode => Some(Setting::GitPullMode),
             MenuTarget::StartupView => Some(Setting::StartupView),
             MenuTarget::AiProtocol => Some(Setting::AiProtocol),

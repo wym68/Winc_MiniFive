@@ -273,6 +273,13 @@ impl App {
                     tooltip: None,
                 }
             }
+            MenuCommand::PdfZoom(i) => MenuLabel {
+                title: (winc_config::PdfZoom::CHOICES.get(i))
+                    .map(|&zoom| winc_layout::pdf_zoom_label(zoom))
+                    .unwrap_or_default(),
+                subtitle: None,
+                tooltip: None,
+            },
             MenuCommand::Zoom(i) => MenuLabel {
                 title: (crate::app::settings::ZOOM_STEPS.get(i))
                     .map(|zoom| format!("{zoom}%"))

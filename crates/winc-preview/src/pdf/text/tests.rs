@@ -60,6 +60,13 @@ fn wrapped_lines_are_joined_and_real_line_breaks_are_kept() {
     let areas = page.areas(at - 1..end);
     assert_eq!(areas.len(), 2);
     assert!(areas[0].right < 1.0 && areas[1].left == 0.0);
+    // 不合并时按页面上的行换行，保留连字符；只选到行末时不多出换行。
+    assert_eq!(
+        page.slice_lines(0..page.len()),
+        "排版产生的换行不应\n保留。\n新的一段<甲>\n乙\nA transfor-\nmation &lt;\nend"
+    );
+    assert_eq!(page.slice_lines(at - 2..at), "or");
+    assert_eq!(page.slice_lines(at - 2..at + 3), "or-\nmat");
     // 点在短行的右侧时取这一行，不取上一行。
     assert_eq!(page.offset_at(0.9, 17.0 / 200.0), 12);
     assert!(PageText::parse(&output, &[size, size]).is_none());

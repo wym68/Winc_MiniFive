@@ -289,6 +289,10 @@ impl App {
             MenuCommand::StartupView(i) => {
                 winc_config::StartupView::ALL.get(i) == Some(&self.startup_view())
             }
+            MenuCommand::PdfZoom(i) => {
+                winc_config::PdfZoom::CHOICES.get(i)
+                    == Some(&self.config.pdf_zoom.unwrap_or_default())
+            }
             MenuCommand::PullMode(i) => {
                 winc_config::PullMode::ALL.get(i) == Some(&self.config.git_pull.unwrap_or_default())
             }

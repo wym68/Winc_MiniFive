@@ -83,6 +83,8 @@ pub enum MenuTarget {
     OpenWorktree,
     /// 设置的「通用」页中的「启动页面」。
     StartupView,
+    /// 设置的「PDF」页中的「默认缩放」。
+    PdfZoom,
     /// 设置的 Git 页中的「拉取方式」。
     PullMode,
     /// 设置的 Git 页中的「接口协议」。

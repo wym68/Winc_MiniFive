@@ -196,6 +196,7 @@ impl Setting {
             | Setting::MarkdownShortcuts
             | Setting::MarkdownFocus
             | Setting::LatexFocus
+            | Setting::PdfJoinLines
             | Setting::PdfConfirmLinks
             | Setting::MarkdownTypewriter
             | Setting::MarkdownSelectionToolbar
@@ -305,6 +306,7 @@ impl Setting {
             | Setting::GitLogPlacement
             | Setting::GitPullMode
             | Setting::StartupView
+            | Setting::PdfZoom
             | Setting::CopyPathSeparator
             | Setting::CopyRelativePathSeparator
             | Setting::AiProtocol

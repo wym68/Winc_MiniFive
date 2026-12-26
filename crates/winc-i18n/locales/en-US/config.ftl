@@ -54,6 +54,7 @@ config-log-placement-invalid = { $name } must be panel or editor; ignored
 config-auto-save-invalid = { $name } must be off, onFocusChange, or afterDelay; ignored
 config-drop-folder-invalid = { $name } must be ask, add, or open; ignored
 config-startup-view-invalid = { $name } must be startPage, newFile, or terminal; ignored
+config-pdf-zoom-invalid = { $name } must be a number from 50 to 200 or last; ignored
 config-find-in-files-invalid = { $name } must be sidebar or dialog; ignored
 config-path-separator-invalid = { $name } must be auto, slash, or backslash; ignored
 config-tree-sort-order-invalid = { $name } must be name or modified; ignored

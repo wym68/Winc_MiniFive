@@ -387,3 +387,29 @@ fn opening_a_pdf_url_asks_until_the_document_is_trusted() {
     app.settings_toggle(Setting::PdfConfirmLinks);
     assert!(follow(&mut app, false, 1));
 }
+
+/// 打开 PDF 时采用设置中的缩放并保持阅读位置，之后用户调整的倍数保留；选择「上次使用的缩放」时，
+/// 重启后沿用最后一次的倍数。
+#[test]
+fn pdf_zoom_starts_from_the_setting() {
+    let mut app = contents_app("pdf-zoom-default");
+    assert!(app.preview.pdf.scroll_to_place(2, 0.5));
+    paint(&mut app);
+    let before = app.pdf_reading().unwrap();
+    app.set_pdf_zoom(winc_config::PdfZoom::Percent(150));
+    app.advance_pdf();
+    paint(&mut app);
+    assert_eq!(app.preview.pdf.zoom, 1.5);
+    let after = app.pdf_reading().unwrap();
+    assert_eq!(after.0, before.0);
+    assert!((after.1 - before.1).abs() < 0.01);
+    assert!(app.zoom_pdf(Some(true), None));
+    app.advance_pdf();
+    assert_eq!(app.preview.pdf.zoom, 2.0);
+
+    let mut next = contents_app("pdf-zoom-last");
+    next.state = winc_config::State::parse(&app.state.to_json());
+    next.config = winc_config::Config::parse(r#"{"pdf": {"zoom": "last"}}"#).0;
+    next.advance_pdf();
+    assert_eq!(next.preview.pdf.zoom, 2.0);
+}

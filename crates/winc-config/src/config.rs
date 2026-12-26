@@ -10,6 +10,7 @@ mod display;
 mod edit;
 mod fields;
 pub use edit::{Backup, CommandConflict, Saved, move_server_options, server_settings_span};
+mod pdf;
 mod plugins;
 mod proxy;
 mod remote_host;
@@ -33,6 +34,7 @@ pub use display::{
     TextWidth,
 };
 pub use fields::set_settings_sections;
+pub use pdf::PdfZoom;
 pub use plugins::plugins_dir;
 pub use remote_host::{ForwardPort, RemoteHost};
 pub use transfer::{Imported, export_config, import_config};
@@ -308,6 +310,10 @@ pub struct Config {
     pub latex_path: Option<String>,
     /// 编辑 LaTeX 时是否淡化光标所在段落以外的文字（专注模式），默认为否。
     pub latex_focus: Option<bool>,
+    /// 打开 PDF 时的缩放，默认为适应宽度。
+    pub pdf_zoom: Option<PdfZoom>,
+    /// 复制 PDF 中的文字时是否合并段落内的换行，默认为是。
+    pub pdf_join_lines: Option<bool>,
     /// 打开 PDF 中的网址之前是否先确认，默认为是。
     pub pdf_confirm_links: Option<bool>,
     /// 粘贴、拖入 Markdown 的图片的目录，相对文档所在的目录，`${filename}` 表示文档主名；未设置

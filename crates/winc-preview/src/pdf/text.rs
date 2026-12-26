@@ -22,6 +22,8 @@ pub struct PageText {
     lines: Vec<(Area, Range<usize>)>,
     /// 各词，按阅读顺序排列。
     words: Vec<Word>,
+    /// 与下一行相连时去掉了末尾连字符的各行（[`PageText::lines`] 的下标），从小到大排列。
+    hyphens: Vec<usize>,
 }
 
 /// 一个词。
@@ -276,6 +278,9 @@ impl PageText {
                     upright: is_upright(&area, text),
                 });
             }
+            if hyphen {
+                self.hyphens.push(self.lines.len());
+            }
             self.lines
                 .push((scaled(line.area), first_word..self.words.len()));
             self.push(end);
@@ -330,6 +335,27 @@ impl PageText {
             starts.nth(at).unwrap_or(self.text.len())
         };
         &self.text[byte(range.start)..byte(range.end.max(range.start))]
+    }
+
+    /// 字符范围 `range` 中的文字，按页面上的行换行，合并时去掉的连字符也保留。
+    pub fn slice_lines(&self, range: Range<usize>) -> String {
+        let mut text = String::new();
+        for (i, line) in self.lines.iter().enumerate() {
+            let chars = self.line_chars(line);
+            let next = (self.lines.get(i + 1)).map_or(self.len, |line| self.line_chars(line).start);
+            let (start, end) = (range.start.max(chars.start), range.end.min(chars.end));
+            if start < end {
+                text.push_str(self.slice(start..end));
+            }
+            // 范围延伸到了下一行。
+            if range.start < next && range.end > chars.end {
+                if self.hyphens.binary_search(&i).is_ok() {
+                    text.push('-');
+                }
+                text.push('\n');
+            }
+        }
+        text
     }
 
     /// 离点 (`x`, `y`)（占页宽、页高的比例）最近的字符间位置；没有文字时为 0。

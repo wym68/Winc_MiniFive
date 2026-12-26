@@ -91,6 +91,9 @@ impl App {
         } else if setting == Setting::StartupView {
             let choice = self.startup_view();
             (winc_layout::startup_view_label(choice).to_owned(), false)
+        } else if setting == Setting::PdfZoom {
+            let choice = self.config.pdf_zoom.unwrap_or_default();
+            (winc_layout::pdf_zoom_label(choice), false)
         } else if setting == Setting::GitPullMode {
             let choice = self.config.git_pull.unwrap_or_default();
             (winc_layout::pull_mode_label(choice).to_owned(), false)

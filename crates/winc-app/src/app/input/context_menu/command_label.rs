@@ -143,6 +143,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         | MenuCommand::PickSearchHistory(_)
         | MenuCommand::DefaultShell(Some(_))
         | MenuCommand::Zoom(_)
+        | MenuCommand::PdfZoom(_)
         | MenuCommand::TerminalDock
         | MenuCommand::OpenRecentInNewWindow(_)
         | MenuCommand::NamedTheme(..) => "",

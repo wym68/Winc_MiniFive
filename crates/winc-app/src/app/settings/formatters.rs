@@ -721,6 +721,7 @@ impl App {
             | Setting::GitLogPlacement
             | Setting::GitPullMode
             | Setting::StartupView
+            | Setting::PdfZoom
             | Setting::CopyPathSeparator
             | Setting::CopyRelativePathSeparator
             | Setting::AiProtocol
@@ -760,6 +761,7 @@ impl App {
                     Setting::GitOpenWorktree => MenuTarget::OpenWorktree,
                     Setting::GitPullMode => MenuTarget::PullMode,
                     Setting::StartupView => MenuTarget::StartupView,
+                    Setting::PdfZoom => MenuTarget::PdfZoom,
                     Setting::CopyPathSeparator | Setting::CopyRelativePathSeparator => {
                         MenuTarget::PathSeparator(setting)
                     }
