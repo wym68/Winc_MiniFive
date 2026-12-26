@@ -1,7 +1,8 @@
 //! PDF 的逐页渲染：用系统的 PDF 渲染器（macOS 的 CoreGraphics、Windows 的
-//! `Windows.Data.Pdf`）把一页画成指定大小的位图，只做预览，不解析链接。其他平台（Linux、
+//! `Windows.Data.Pdf`）把一页画成指定大小的位图，只做预览。其他平台（Linux、
 //! BSD）调用 poppler-utils 的命令行工具 `pdfinfo`、`pdftoppm`，没有安装时打开文档返回提示安装的
-//! 原因；这些平台上还可以读出各页的文字（[`TextSource`]）。目录（书签）由 [`outline`] 直接读文件得到。
+//! 原因；这些平台上还可以读出各页的文字（[`TextSource`]）。目录（书签）和链接由 [`outline`]、[`links`]
+//! 直接读文件得到。
 //!
 //! 按路径打开时只读取页数和各页大小。远端主机上的文件整份读进内存（[`read`]）后打开。Windows
 //! 按路径打开时，文档存续期间系统映射着整个文件，其他程序无法改写它。系统的 PDF 对象只能在打开
@@ -12,9 +13,11 @@ use std::path::Path;
 
 use crate::image::Pixels;
 
+mod links;
 mod objects;
 mod outline;
 mod text;
+pub use links::{Link, LinkTarget, links};
 pub use outline::{OutlineItem, outline, read_outline};
 pub use text::{Area, PageText};
 

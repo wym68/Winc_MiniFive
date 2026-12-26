@@ -3,6 +3,7 @@
 //! 直接读文件里的对象（见 [`super::objects`]），不经过系统的 PDF 渲染器：Windows 的渲染器不提供
 //! 目录，各平台用同一份实现。文件损坏、加密或没有目录时返回空的目录，预览仍然进行。
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -33,52 +34,61 @@ pub fn read_outline(path: &Path) -> Vec<OutlineItem> {
     winc_backend::fs::read(path).map_or_else(|_| Vec::new(), |bytes| outline(&bytes))
 }
 
-/// 读出 PDF 文件内容 `bytes` 的目录。
+/// 读出 PDF 文件内容 `bytes` 的目录，按出现的顺序排列；读不出来时为空。
 pub fn outline(bytes: &[u8]) -> Vec<OutlineItem> {
+    read(bytes, |reader| {
+        let mut items = Vec::new();
+        let first = (reader.file.resolve(reader.catalog.get(b"Outlines")))
+            .and_then(|outlines| outlines.get(b"First").cloned());
+        reader.siblings(first, 0, &mut items, &mut HashSet::new());
+        items
+    })
+}
+
+/// 打开 PDF 文件内容 `bytes`，返回 `take` 从中读出的内容；文件损坏或加密时为默认值。
+pub(super) fn read<T: Default>(bytes: &[u8], take: impl FnOnce(&Reader<'_>) -> T) -> T {
     let Some(file) = File::open(bytes) else {
-        return Vec::new();
+        return T::default();
     };
-    // 加密的文件里标题也是加密的：不读。
+    // 加密的文件里标题和网址也是加密的：不读。
     if file.trailer.get(b"Encrypt").is_some() {
-        return Vec::new();
+        return T::default();
     }
     let Some(catalog) = file.resolve(file.trailer.get(b"Root")) else {
-        return Vec::new();
+        return T::default();
     };
-    let reader = Reader {
+    take(&Reader {
         pages: page_numbers(&file, &catalog),
         file: &file,
         catalog: &catalog,
-    };
-    let mut items = Vec::new();
-    let first = file
-        .resolve(catalog.get(b"Outlines"))
-        .and_then(|outlines| outlines.get(b"First").cloned());
-    reader.siblings(first, 0, &mut items, &mut HashSet::new());
-    items
+        found: RefCell::default(),
+    })
 }
 
-/// 读目录时用到的文件、根对象和各页的对象号。
-struct Reader<'a> {
-    file: &'a File<'a>,
+/// 读目录和链接时用到的文件、根对象和各页的对象号。
+pub(super) struct Reader<'a> {
+    pub(super) file: &'a File<'a>,
     catalog: &'a Obj,
     /// 页对象的对象号到页序号（从 0 起）和页框。
-    pages: HashMap<u32, Page>,
+    pub(super) pages: HashMap<u32, Page>,
+    /// 已经按名字查过的目标位置：同一个目标常被许多链接引用。
+    found: RefCell<HashMap<Vec<u8>, Option<Obj>>>,
 }
 
-/// 页树里的一页：序号（从 0 起），显示的页框（`/CropBox`，没有时为 `/MediaBox`）的上下沿和
-/// 旋转的角度；页框读不出来时上下沿为 `None`。
+/// 页树里的一页：序号（从 0 起），显示的页框（`/CropBox`，没有时为 `/MediaBox`）和旋转的角度；
+/// 页框读不出来时为 `None`。
 #[derive(Debug, Clone, Copy)]
-struct Page {
-    index: usize,
-    edges: Option<(f64, f64)>,
-    rotate: i64,
+pub(super) struct Page {
+    pub(super) index: usize,
+    /// 页框的左、下、右、上。
+    pub(super) frame: Option<[f64; 4]>,
+    pub(super) rotate: i64,
 }
 
 impl Page {
     /// 页面坐标里高 `y` 处到显示出来的上沿的距离与页高之比；横着放的页不按高度对应，为 `None`。
     fn top(&self, y: f64) -> Option<f32> {
-        let (bottom, top) = self.edges?;
+        let [_, bottom, _, top] = self.frame?;
         let height = top - bottom;
         let from_top = match self.rotate {
             0 => top - y,
@@ -128,9 +138,9 @@ impl Reader<'_> {
         }
     }
 
-    /// 一条目录指向的页和页内位置（见 [`OutlineItem::top`]）：`/Dest`，或者 `/A` 里的跳转
+    /// 一条目录或链接指向的页和页内位置（见 [`OutlineItem::top`]）：`/Dest`，或者 `/A` 里的跳转
     /// （`/S /GoTo`）。
-    fn target(&self, item: &Obj) -> Option<(usize, Option<f32>)> {
+    pub(super) fn target(&self, item: &Obj) -> Option<(usize, Option<f32>)> {
         if let Some(dest) = self.file.resolve(item.get(b"Dest")) {
             return self.destination(&dest, 0);
         }
@@ -180,8 +190,13 @@ impl Reader<'_> {
                 self.destination(&inner, depth + 1)
             }
             Obj::Name(name) | Obj::Str(name) => {
-                let found = self.named(name)?;
-                self.destination(&found, depth + 1)
+                let known = self.found.borrow().get(name).cloned();
+                let found = known.unwrap_or_else(|| {
+                    let found = self.named(name);
+                    (self.found.borrow_mut()).insert(name.clone(), found.clone());
+                    found
+                });
+                self.destination(&found?, depth + 1)
             }
             _ => None,
         }
@@ -280,7 +295,7 @@ fn page_numbers(file: &File<'_>, catalog: &Obj) -> HashMap<u32, Page> {
             _ => {
                 let page = Page {
                     index: pages.len(),
-                    edges: here.crop.or(here.media),
+                    frame: here.crop.or(here.media),
                     rotate: here.rotate,
                 };
                 pages.insert(n, page);
@@ -290,24 +305,24 @@ fn page_numbers(file: &File<'_>, catalog: &Obj) -> HashMap<u32, Page> {
     pages
 }
 
-/// 页树节点传给下级的页框（各自的下沿、上沿）和旋转角度。
+/// 页树节点传给下级的页框和旋转角度。
 #[derive(Debug, Clone, Copy)]
 struct Inherited {
-    media: Option<(f64, f64)>,
-    crop: Option<(f64, f64)>,
+    media: Option<[f64; 4]>,
+    crop: Option<[f64; 4]>,
     rotate: i64,
 }
 
-/// 页框 `[左 下 右 上]` 的下沿和上沿；读不出来时为 `None`。
-fn page_box(file: &File<'_>, value: Option<&Obj>) -> Option<(f64, f64)> {
+/// 矩形 `[左 下 右 上]`，两角的次序写反时调换；读不出来时为 `None`。
+pub(super) fn page_box(file: &File<'_>, value: Option<&Obj>) -> Option<[f64; 4]> {
     let Some(Obj::Array(corners)) = file.resolve(value) else {
         return None;
     };
-    let [_, low, _, high] = &corners[..] else {
+    let [a, b, c, d] = &corners[..] else {
         return None;
     };
-    let (low, high) = (number(low)?, number(high)?);
-    Some((low.min(high), low.max(high)))
+    let (a, b, c, d) = (number(a)?, number(b)?, number(c)?, number(d)?);
+    Some([a.min(c), b.min(d), a.max(c), b.max(d)])
 }
 
 /// 数值（整数或实数）。

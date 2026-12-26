@@ -6,6 +6,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use miniz_oxide::inflate::{decompress_to_vec_with_limit, decompress_to_vec_zlib_with_limit};
 
@@ -91,7 +92,7 @@ pub(super) struct File<'a> {
 const MAX_INDIRECTION: u8 = 8;
 
 /// 解开的对象流：解码后的数据和各对象的起点。
-type Packed = (Vec<u8>, Vec<usize>);
+type Packed = Rc<(Vec<u8>, Vec<usize>)>;
 
 impl<'a> File<'a> {
     /// 读入 PDF 文件 `bytes` 的交叉引用表；文件不像 PDF 时返回 `None`。
@@ -237,7 +238,7 @@ impl<'a> File<'a> {
             }
         }
         for stm in objstms {
-            let count = self.packed(stm).map_or(0, |(_, starts)| starts.len());
+            let count = self.packed(stm).map_or(0, |packed| packed.1.len());
             let numbers = self.packed_numbers(stm);
             for (i, n) in numbers.into_iter().enumerate().take(count) {
                 self.xref.entry(n).or_insert(Entry::Packed(stm, i));
@@ -270,9 +271,10 @@ impl<'a> File<'a> {
         self.resolving.set(depth + 1);
         let object = match entry {
             Entry::At(at) => self.object_at(at),
-            Entry::Packed(stm, i) => self.packed(stm).and_then(|(data, starts)| {
+            Entry::Packed(stm, i) => self.packed(stm).and_then(|packed| {
+                let (data, starts) = &*packed;
                 let start = *starts.get(i)?;
-                Lexer::new(&data, start).object(0)
+                Lexer::new(data, start).object(0)
             }),
         };
         self.resolving.set(depth);
@@ -280,7 +282,7 @@ impl<'a> File<'a> {
     }
 
     /// 解开对象流 `stm`：解码后的数据和其中各对象的起点（已加上 `/First`）。
-    fn packed(&self, stm: u32) -> Option<(Vec<u8>, Vec<usize>)> {
+    fn packed(&self, stm: u32) -> Option<Packed> {
         if let Some(cached) = self.streams.borrow().get(&stm) {
             return cached.clone();
         }
@@ -299,7 +301,7 @@ impl<'a> File<'a> {
                 let offset = usize::try_from(lexer.object(0)?.int()?).ok()?;
                 starts.push(first.checked_add(offset)?);
             }
-            Some((data, starts))
+            Some(Rc::new((data, starts)))
         };
         let result = read();
         self.streams.borrow_mut().insert(stm, result.clone());
