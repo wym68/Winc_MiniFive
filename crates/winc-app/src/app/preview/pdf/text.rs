@@ -391,7 +391,14 @@ impl App {
                     NamedKey::Enter | NamedKey::Backspace | NamedKey::Delete | NamedKey::Tab
                 )
             );
-        if typing && !self.pdf_alone() {
+        if typing {
+            self.return_keyboard_from_pdf();
+        }
+    }
+
+    /// 文字输入或粘贴到分栏左侧的源码：PDF 持有键盘时交还源码。
+    pub(in crate::app) fn return_keyboard_from_pdf(&mut self) {
+        if !self.pdf_alone() {
             self.preview.pdf.text.focused = false;
         }
     }

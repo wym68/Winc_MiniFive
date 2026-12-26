@@ -177,3 +177,27 @@ fn the_wheel_zooms_the_latex_preview_while_the_command_key_is_held() {
     app.on_wheel_event(MouseScrollDelta::LineDelta(0.0, -1.0), TouchPhase::Moved);
     assert_eq!(app.preview.pdf.zoom, 1.0);
 }
+
+/// 分栏时最近一次点击在 PDF 上：用输入法输入或粘贴到源码后，键盘交还源码。
+#[test]
+fn text_entered_while_the_latex_preview_has_the_keyboard_returns_it_to_the_source() {
+    let (mut app, _) = latex_split("latex-ime-focus");
+    app.focus = Focus::Editor;
+    app.preview.pdf.text.focused = true;
+    app.on_ime(winit::event::Ime::Commit("中".into()));
+    assert!(!app.preview.pdf.text.focused);
+
+    app.preview.pdf.text.focused = true;
+    app.set_clipboard("文".to_owned(), false);
+    assert!(app.run_action(winc_keymap::Action::Paste));
+    assert!(!app.preview.pdf.text.focused);
+    let text = app
+        .editor
+        .active()
+        .unwrap()
+        .text()
+        .rope()
+        .unwrap()
+        .to_string();
+    assert!(text.starts_with("中文text"), "{}", &text[..20]);
+}
