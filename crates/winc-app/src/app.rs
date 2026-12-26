@@ -763,6 +763,11 @@ enum Drag {
         start: f32,
         size: f32,
     },
+    /// 拖动 PDF 目录栏的右边缘：按下时的横坐标、栏当时的宽度（逻辑像素）。
+    PdfStripEdge {
+        start: f32,
+        size: f32,
+    },
     /// 拖动编辑区窗格之间的第 `index` 道分隔线。
     PaneDivider {
         index: usize,

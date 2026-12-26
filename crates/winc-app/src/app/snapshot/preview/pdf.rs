@@ -92,6 +92,17 @@ fn the_strip_lists_the_outline_and_jumps_to_its_pages() {
         (vec!["Intro", "Methods", "Results"], Some("Methods"))
     );
 
+    // 拖动右边缘调整宽度，正文仍在原来的页；松开后记入状态。
+    let edge = app.pdf_strip_edge().unwrap();
+    app.on_mouse_move(edge.x + 2.0, edge.y + 200.0);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_move(edge.x + 2.0 - 40.0, edge.y + 200.0);
+    app.on_mouse_up(MouseButton::Left);
+    paint(&mut app);
+    assert_eq!(app.state.pdf_strip_width, Some(200.0));
+    assert_eq!(app.preview.pdf.strip.w, 200.0);
+    assert_eq!(app.preview.pdf.page, Some((2, 4)));
+
     // 换回缩略图，左栏变窄，正文仍在原来的页。
     click_contents(&mut app, ContentsTarget::Thumbnails);
     assert_eq!(app.preview.pdf.page, Some((2, 4)));

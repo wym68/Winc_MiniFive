@@ -5,17 +5,24 @@
 
 use std::collections::HashSet;
 
+use cpui_render::Rect;
 use winc_editor::symbols::Symbol;
 use winc_preview::pdf::OutlineItem;
 
 use super::PdfPreview;
 use crate::app::workspace::outline::{contents_symbols, symbol_paths};
-use crate::app::{App, outline_has_children};
+use crate::app::{App, Drag, outline_has_children};
 
 /// 缩略图栏的宽度（逻辑像素）。
 const THUMBS_WIDTH: f32 = 136.0;
 /// 目录栏的默认宽度（逻辑像素）。
 const CONTENTS_WIDTH: f32 = 240.0;
+/// 目录栏可以调整到的最小、最大宽度（逻辑像素）。
+const CONTENTS_RANGE: (f32, f32) = (160.0, 480.0);
+/// 调整目录栏时至少给正文留出的宽度（逻辑像素）。
+const BODY_MIN: f32 = 320.0;
+/// 目录栏右边缘可以拖动的范围：从边缘向右的宽度（逻辑像素）。栏内一侧留给滚动条。
+const EDGE: f32 = 6.0;
 /// 显示左栏所需的预览区域宽度（逻辑像素）：更窄时正文的页面过小。
 const STRIP_MIN_AREA: f32 = 560.0;
 
@@ -30,6 +37,8 @@ pub enum ContentsTarget {
     Arrow(usize),
     /// 一个条目，值同上。
     Row(usize),
+    /// 目录栏的右边缘，拖动时调整宽度。
+    Edge,
 }
 
 /// 目录的状态；换文件时清空，同一文件重新打开（LaTeX 重新编译）时保留。
@@ -45,6 +54,8 @@ pub struct Contents {
     collapsed: HashSet<String>,
     /// 上次滚动到可见的当前条目：当前条目改变时才再次滚动，用户滚动目录后不被拉回。
     pub(super) revealed: Option<usize>,
+    /// 正在拖动右边缘时的宽度（逻辑像素），松开后记入状态文件。
+    drag_width: Option<f32>,
 }
 
 impl Contents {
@@ -105,10 +116,49 @@ impl PdfPreview {
 impl App {
     /// 左栏完全露出时的宽度（逻辑像素）。
     pub(crate) fn pdf_strip_width(&self) -> f32 {
-        if self.state.pdf_strip_outline {
-            CONTENTS_WIDTH
+        if !self.state.pdf_strip_outline {
+            return THUMBS_WIDTH;
+        }
+        let pdf = &self.preview.pdf;
+        let wanted = pdf.contents.drag_width.or(self.state.pdf_strip_width);
+        // 预览区域变窄时临时缩小，记下的宽度不变。
+        let (min, max) = CONTENTS_RANGE;
+        let max = max.min(pdf.area.w - BODY_MIN).max(min);
+        wanted.unwrap_or(CONTENTS_WIDTH).clamp(min, max).round()
+    }
+
+    /// 目录栏右边缘可以拖动的范围（窗口坐标）；没有显示目录时为 `None`。
+    pub(in crate::app) fn pdf_strip_edge(&self) -> Option<Rect> {
+        let pdf = &self.preview.pdf;
+        let shown = self.state.pdf_strip_outline && pdf.strip.w > 0.0;
+        (shown && pdf.strip_motion.is_none())
+            .then(|| Rect::new(pdf.strip.right(), pdf.area.y, EDGE, pdf.area.h))
+    }
+
+    /// 按下目录栏的右边缘 `x` 处：开始拖动，双击时恢复默认宽度。
+    pub(in crate::app) fn press_pdf_strip_edge(&mut self, x: f32, double: bool) {
+        if double {
+            self.update_state(|state| state.pdf_strip_width = None);
         } else {
-            THUMBS_WIDTH
+            let size = self.pdf_strip_width();
+            self.pointer.drag = Drag::PdfStripEdge { start: x, size };
+        }
+        self.request_redraw();
+    }
+
+    /// 把目录栏拖动到宽度 `width`（逻辑像素）。
+    pub(in crate::app) fn drag_pdf_strip(&mut self, width: f32) {
+        self.preview.pdf.contents.drag_width = Some(width);
+        // 限制到允许的范围，继续拖动和松开时都以显示的宽度为准。
+        let shown = self.pdf_strip_width();
+        self.preview.pdf.contents.drag_width = Some(shown);
+        self.request_redraw();
+    }
+
+    /// 拖动结束：把目录栏的宽度记入状态文件。
+    pub(in crate::app) fn remember_pdf_strip_width(&mut self) {
+        if let Some(width) = self.preview.pdf.contents.drag_width.take() {
+            self.update_state(move |state| state.pdf_strip_width = Some(width));
         }
     }
 
@@ -158,6 +208,8 @@ impl App {
             ContentsTarget::Outline => self.show_pdf_outline(true),
             ContentsTarget::Arrow(i) => self.preview.pdf.contents.toggle(i),
             ContentsTarget::Row(i) => self.jump_to_pdf_contents(i),
+            // 拖动和双击需要指针的位置，见 `press_pdf_strip_edge`。
+            ContentsTarget::Edge => {}
         }
         self.request_redraw();
     }

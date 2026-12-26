@@ -60,6 +60,7 @@ impl App {
             Drag::Splitter { .. } => self.remember_panel_width(),
             Drag::PluginPanelDivider { .. } => self.remember_plugin_panel_width(),
             Drag::MarkdownTocDivider { .. } => self.remember_markdown_toc_width(),
+            Drag::PdfStripEdge { .. } => self.remember_pdf_strip_width(),
             Drag::SectionDivider { .. } => self.remember_section_heights(),
             Drag::OutlineDivider { .. } => {
                 let height = self.panels.outline.height.round();

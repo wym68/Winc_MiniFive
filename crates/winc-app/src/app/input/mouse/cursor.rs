@@ -198,10 +198,11 @@ impl App {
             CursorIcon::Default
         } else if matches!(
             self.pointer.drag,
-            Drag::ImageResize | Drag::MarkdownTocDivider { .. }
+            Drag::ImageResize | Drag::MarkdownTocDivider { .. } | Drag::PdfStripEdge { .. }
         ) || matches!(
             self.pointer.hover,
             Hover::ImageHandle
+                | Hover::PdfContents(crate::app::preview::pdf::ContentsTarget::Edge)
                 | Hover::MarkdownToc(crate::app::preview::markdown::TocTarget::Divider)
         ) {
             CursorIcon::ColResize

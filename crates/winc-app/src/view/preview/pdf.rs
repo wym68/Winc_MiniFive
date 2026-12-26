@@ -7,7 +7,7 @@
 
 use cpui_render::{Font, Frame, Rect};
 
-use crate::app::preview::pdf::{GAP, PdfTool, ZOOM_RANGE};
+use crate::app::preview::pdf::{ContentsTarget, GAP, PdfTool, ZOOM_RANGE};
 use crate::app::{App, Hover};
 use winc_theme::{Palette, RADIUS_POPUP};
 
@@ -137,8 +137,11 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
         let strip = Rect::new(body.x - strip_width, area.y, strip_width, area.h);
         let visible = Rect::new(area.x, area.y, shown, area.h);
         frame.surface_clipped(strip, 0.0, app.palette.sidebar_bg, visible);
+        // 指针停在目录栏的右边缘上或正在拖动时，边缘线换成强调色。
+        let resizing = app.pointer.hover == Hover::PdfContents(ContentsTarget::Edge);
+        let line = if resizing { app.palette.accent } else { border };
         let edge = Rect::new(strip.right() - 1.0, strip.y, 1.0, strip.h);
-        frame.rect_clipped(edge, 0.0, border, visible);
+        frame.rect_clipped(edge, 0.0, line, visible);
         let head = contents::draw_head(app, frame, strip, visible);
         let below = |r: Rect| Rect::new(r.x, r.y + head, r.w, (r.h - head).max(0.0));
         let (list, visible) = (below(strip), below(visible));

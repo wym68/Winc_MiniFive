@@ -4,6 +4,7 @@ use super::*;
 use crate::app::BarButtonId;
 use crate::app::diff::DIFF_HSCROLL;
 use crate::app::lsp::tip::TipCard;
+use crate::app::preview::pdf::ContentsTarget;
 
 impl App {
     /// 把顶栏当前的命中测试区域同步给窗口过程。
@@ -234,6 +235,7 @@ impl App {
                 | Target::PluginPanelDivider
                 | Target::GitPanel(crate::app::git::panel::PanelHit::Divider)
                 | Target::OutlineDivider
+                | Target::PdfContents(ContentsTarget::Edge)
                 | Target::SectionDivider(_)
                 | Target::CommitDrawerDivider(_)
                 | Target::SplitDivider
@@ -289,6 +291,7 @@ impl App {
             Drag::MarkdownTocDivider { .. } => {
                 return Hover::MarkdownToc(crate::app::preview::markdown::TocTarget::Divider);
             }
+            Drag::PdfStripEdge { .. } => return Hover::PdfContents(ContentsTarget::Edge),
             Drag::DiffSplit { .. } => return Hover::None,
             _ if self.tree_dragging().is_some()
                 || self.commit_dragging().is_some()
@@ -1330,7 +1333,7 @@ pub(super) enum Target {
     /// PDF 预览缩略图栏中的一页，参数为点击后正文滚动到的位置（逻辑像素）。
     PdfThumb(f32),
     /// PDF 预览左栏中的切换按钮、箭头或条目。
-    PdfContents(crate::app::preview::pdf::ContentsTarget),
+    PdfContents(ContentsTarget),
     /// 图片标签右下角的 GIF 播放与暂停按钮。
     GifToggle,
     /// PDF 预览右下角工具栏上的按钮。

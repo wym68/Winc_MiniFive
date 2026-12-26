@@ -353,6 +353,7 @@ impl App {
             Drag::MarkdownTocDivider { start, size } => {
                 self.drag_markdown_toc(size + (x - start));
             }
+            Drag::PdfStripEdge { start, size } => self.drag_pdf_strip(size + (x - start)),
             Drag::PaneDivider { index } => self.drag_pane_divider(index, (x, y)),
             Drag::TerminalSplit { index } => self.drag_terminal_split(index, (x, y)),
             Drag::TerminalGroupSplit { index } => self.drag_terminal_group_split(index, (x, y)),

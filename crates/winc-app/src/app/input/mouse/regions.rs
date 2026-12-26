@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::app::editor::definition::PlacesKind;
+use crate::app::preview::pdf::ContentsTarget;
 use winc_layout::PanelButton;
 
 impl App {
@@ -486,6 +487,9 @@ impl App {
 
     /// PDF 预览的左栏中 (`x`, `y`) 处的目标，空白处为 [`Target::Blocked`]；不在左栏中时为 `None`。
     pub(super) fn pdf_strip_target(&self, x: f32, y: f32) -> Option<Target> {
+        if (self.pdf_strip_edge()).is_some_and(|edge| edge.contains(x, y)) {
+            return Some(Target::PdfContents(ContentsTarget::Edge));
+        }
         let (area, strip) = (self.preview.pdf.area, self.preview.pdf.strip);
         if !cpui_render::Rect::new(area.x, area.y, strip.w, area.h).contains(x, y) {
             return None;

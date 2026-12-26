@@ -706,6 +706,10 @@ impl App {
                 }
             }
             Target::PdfThumb(to) => self.scroll_pdf_to(to),
+            Target::PdfContents(crate::app::preview::pdf::ContentsTarget::Edge) => {
+                let double = self.click_count(x, y) == 2;
+                self.press_pdf_strip_edge(x, double);
+            }
             Target::PdfContents(target) => self.press_pdf_contents(target),
             Target::GifToggle => self.toggle_gif(),
             Target::PdfTool(tool) => self.press_pdf_tool(tool),
