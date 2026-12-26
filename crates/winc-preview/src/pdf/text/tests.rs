@@ -95,3 +95,35 @@ fn a_point_beside_a_short_line_stays_on_that_line() {
     assert_eq!(page.offset_at(0.15, 29.0 / 200.0), end);
     assert_eq!(page.offset_at(0.15, 53.0 / 200.0), end);
 }
+
+/// 点在短行右侧很远处、离下方居中的标题更近时仍取这一行；分两栏时取点所在的一栏。
+#[test]
+fn a_point_far_beside_a_short_line_skips_the_heading_below() {
+    let offset = |lines: &[String], x: f32, y: f32| {
+        let blocks = lines.iter().map(|b| format!("<block>\n{b}</block>\n"));
+        let blocks: String = blocks.collect();
+        let output = format!("<page width=\"100\" height=\"200\">\n{blocks}</page>\n");
+        let size = PageSize {
+            width: 100.0,
+            height: 200.0,
+        };
+        let page = PageText::parse(&output, &[size]).unwrap().remove(0);
+        let at = page.offset_at(x / 100.0, y / 200.0);
+        page.slice(0..at).to_owned()
+    };
+    let heading = [
+        line(0.0, 0.0, &[(40.0, "body;")]),
+        line(0.0, 24.0, &[(5.0, "}")]),
+        line(50.0, 40.0, &[(5.0, "2")]),
+        line(62.0, 39.0, &[(28.0, "Title")]),
+    ];
+    assert_eq!(offset(&heading, 60.0, 29.0), "body;\n}");
+    let columns = [
+        line(0.0, 100.0, &[(40.0, "a")]),
+        line(0.0, 125.0, &[(40.0, "b")]),
+        line(0.0, 150.0, &[(40.0, "c")]),
+        line(60.0, 105.0, &[(40.0, "d")]),
+        line(60.0, 142.0, &[(40.0, "e")]),
+    ];
+    assert_eq!(offset(&columns, 90.0, 130.0), "a\nb\nc\nd\ne");
+}

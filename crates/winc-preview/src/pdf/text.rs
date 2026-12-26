@@ -368,8 +368,9 @@ impl PageText {
             dx * dx + dy * dy
         };
         let near = |a: f32, b: f32| a.total_cmp(&b);
-        let block = (self.blocks.iter()).min_by(|a, b| near(square(&a.0), square(&b.0)));
-        let Some(nearest) = block else {
+        let blocks = self.blocks.iter().enumerate();
+        let block = blocks.min_by(|a, b| near(square(&a.1.0), square(&b.1.0)));
+        let Some((index, nearest)) = block else {
             return 0;
         };
         let level = (self.blocks.iter()).filter(|(area, _)| {
@@ -377,6 +378,7 @@ impl PageText {
             same_column && area.distance(x, y).1 == 0.0
         });
         let level = level.min_by(|a, b| near(square(&a.0), square(&b.0)));
+        let level = level.or_else(|| self.short_line_before(index, x, y));
         let (_, lines) = level.unwrap_or(nearest);
         let line = self.lines[lines.clone()].iter().min_by(|a, b| {
             let key = |area: &Area| {
@@ -401,6 +403,21 @@ impl PageText {
         let edges = self.edges(word);
         let after = edges.windows(2).filter(|e| x > (e[0] + e[1]) / 2.0);
         word.chars.start + after.count()
+    }
+
+    /// 点 (`x`, `y`) 在一块末行的右侧，而最近的第 `nearest` 块是接在其后、位于点下方的一行（例如居中
+    /// 的标题，编号与标题可以各自成块）时，返回末行所在的块。
+    ///
+    /// 两块之间还有更低的块时分属两栏，返回 `None`。
+    fn short_line_before(&self, nearest: usize, x: f32, y: f32) -> Option<&(Area, Range<usize>)> {
+        let below = self.blocks[nearest].0;
+        let before = self.blocks[..nearest].iter().rposition(|b| b.0.top <= y)?;
+        let last = self.lines[self.blocks[before].1.end - 1].0;
+        let middle = (below.top + below.bottom) / 2.0;
+        let mut between = self.blocks[before + 1..nearest].iter();
+        let follows = below.top > y && between.all(|b| b.0.top < middle);
+        let beside = x > last.right && last.distance(x, y).1 == 0.0;
+        (follows && beside).then(|| &self.blocks[before])
     }
 
     /// 点 (`x`, `y`)（占页宽、页高的比例）是否在文字上。
