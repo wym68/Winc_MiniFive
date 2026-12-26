@@ -76,6 +76,10 @@ settings-group-settings-file = Settings File
 settings-open-config = Global Config File
 settings-open-config-desc = Open config.json in the editor to view or edit settings directly
 settings-open-config-button = Open
+settings-open-project-config = Project Config File
+settings-open-project-config-desc = Open or create .winc/config.json in the current project
+settings-open-project-config-no-folder = Open a folder first to edit its project config
+settings-open-project-config-failed = Could not create project config: { $error }
 settings-export = Export Settings
 settings-export-desc = Save settings and shortcuts to a file for another device
 settings-export-button = Export…
@@ -301,6 +305,7 @@ settings-trim-trailing-whitespace = Trim Trailing Whitespace
 settings-insert-final-newline = Insert Final Newline
 settings-format-on-save = Format
 settings-fix-on-save = Fix Problems
+settings-organize-imports-on-save = Organize Imports
 settings-skip-on-save = Excluded Languages
 settings-add-language = Add Language…
 settings-terminal-module = Terminal
@@ -526,7 +531,7 @@ settings-markdown-focus-desc = Fade all but the current paragraph while editing 
 settings-latex-focus-desc = Fade all but the current paragraph while editing LaTeX
 settings-markdown-typewriter-desc = Keep the current line centered while editing Markdown
 settings-markdown-selection-toolbar-desc = Show formatting buttons after selecting text
-settings-markdown-image-folder-desc = Relative to the Markdown file’s folder; { "${filename}" } is the file name
+settings-markdown-image-folder-desc = Relative to the Markdown file’s folder; { "${ProjectRoot}" } is the project root and { "${filename}" } is the file name
 settings-markdown-image-name-desc = Without extension; { "${filename}" } is the file name, { "${date}" } the paste time
 settings-check-updates-desc = Check on launch and daily, and show new versions in the status bar
 settings-system-title-bar-desc = Let the desktop draw the title bar and window frame
@@ -569,7 +574,8 @@ settings-format-on-save-desc = Format files with the chosen formatter before sav
 settings-format-on-save-plugins = Plugins turn this on for { $languages }. Turning it off stops formatting on save for every language.
 settings-format-on-save-plugins-off = Off for every language, including { $languages } that plugins turn on. Reset to follow the plugins.
 settings-fix-on-save-desc = Fix lint problems that can be fixed before saving
-settings-skip-on-save-desc = Skip fixing and formatting files in these languages on save
+settings-organize-imports-on-save-desc = Organize imports with the language server before saving
+settings-skip-on-save-desc = Skip fixing, organizing imports and formatting in these languages
 settings-git-module-desc = File status, branches, commits, the log and other Git features
 settings-proxy-desc = Proxy for network requests and Git
 settings-proxy-system = System
@@ -1087,6 +1093,7 @@ plugin-log-code-edit-outside = an edit of winc/applyEdit has a "{ $field }" outs
 plugin-log-code-edits-overlap = the edits of winc/applyEdit overlap
 plugin-log-code-edits-many-snippets = at most one edit of winc/applyEdit may set "snippet"
 plugin-log-code-edit-bad-snippet = the "text" of the snippet edit of winc/applyEdit is not valid snippet syntax
+plugin-log-code-selection-outside = a selection of winc/setSelection has a "{ $field }" outside the text
 plugin-log-code-lsp-method = winc/lspRequest does not send { $method }. Winc handles initialization, shutdown and document synchronization itself, and method names are limited to 128 bytes
 plugin-log-code-lsp-no-server = the document has no attached language server with that name
 plugin-log-code-command-refused = winc/runCommand can’t run { $command }. Plugins can only run a fixed set of editing and navigation commands
@@ -1113,8 +1120,8 @@ plugin-log-code-edit-snippet-target = a snippet edit of winc/applyEdit needs the
 plugin-log-code-edit-no-interaction = edits are only allowed once within 30 seconds after a click on the plugin, an action or a page you opened
 plugin-log-code-dropped =
     { $count ->
-        [one] 1 node of the page "{ $page }" was dropped because it is invalid or over the limit
-       *[other] { $count } nodes of the page "{ $page }" were dropped because they are invalid or over the limit
+        [one] 1 node or tree item of the page "{ $page }" was dropped because it is invalid or over the limit
+       *[other] { $count } nodes or tree items of the page "{ $page }" were dropped because they are invalid or over the limit
     }
 plugin-log-code-update-missing = Ignored winc/update: page "{ $page }" has no open node "{ $id }"
 plugin-log-code-too-large = { $method } accepts messages of up to 1 MiB ({ $length } bytes)

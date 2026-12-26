@@ -114,6 +114,8 @@ pub enum MenuButton {
     PluginMenu(usize),
     /// 标签栏无法容纳全部标签时显示在最右端的「⌄」。
     TabList,
+    /// 表格预览底栏最左侧的「全部表」列表图标按钮。
+    TableSheets,
     /// 编辑区有终端时标签栏的「+」：新建文件或终端。
     NewTab,
     /// 查找条或全局搜索的搜索历史下拉按钮（`true` 为全局搜索）。
@@ -295,6 +297,8 @@ pub enum MenuCommand {
     RevealInTree,
     /// 标签列表：切换到指定标签，参数为 `documents` 的下标。
     ShowTab(usize),
+    /// 表格预览底栏「全部表」菜单：切换到指定工作表/数据表，参数为 `sheets` 的下标。
+    ShowTableSheet(usize),
     /// LaTeX 编译的错误列表：打开出错的文件并跳到那一行，参数为第几个错误。
     LatexProblem(usize),
     /// 启动当前文档的语言服务器。
@@ -357,6 +361,8 @@ pub enum MenuCommand {
     OpenInNewWindow,
     /// 标签菜单：把标签连同未保存的修改移到新窗口。
     MoveToNewWindow,
+    /// 标签菜单：在新窗口中打开标签副本，保留原窗口中的标签。
+    CopyToNewWindow,
     /// 将选中的标签移到另一个已打开的窗口。
     MoveToOtherWindow,
     OpenFolder,
@@ -966,6 +972,7 @@ impl MenuCommand {
             MenuCommand::MoveToSplitRight => Action::MoveToSplitRight,
             MenuCommand::MoveToSplitDown => Action::MoveToSplitDown,
             MenuCommand::MoveToNewWindow => Action::MoveToNewWindow,
+            MenuCommand::CopyToNewWindow => Action::CopyToNewWindow,
             MenuCommand::MoveToOtherWindow => Action::MoveToOtherWindow,
             MenuCommand::ReadOnly(_) => Action::ToggleReadOnly,
             MenuCommand::ReadOnlyAll(_) => Action::ToggleReadOnlyAll,

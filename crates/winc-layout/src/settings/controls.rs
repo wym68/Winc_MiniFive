@@ -204,6 +204,7 @@ impl Setting {
             | Setting::InsertFinalNewline
             | Setting::FormatOnSave
             | Setting::FixOnSave
+            | Setting::OrganizeImportsOnSave
             | Setting::LspAutoStart
             | Setting::LspInlayHints
             | Setting::LspProblems
@@ -362,6 +363,7 @@ impl Setting {
             | Setting::PluginLog(_)
             | Setting::CommunityPlugin(_) => SettingControl::Button,
             Setting::OpenConfig
+            | Setting::OpenProjectConfig
             | Setting::DefaultApps
             | Setting::ExportSettings
             | Setting::ImportSettings

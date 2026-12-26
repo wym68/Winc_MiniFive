@@ -61,6 +61,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::MoveToSplitRight => t!("cmd-move-to-split-right"),
         MenuCommand::MoveToSplitDown => t!("cmd-move-to-split-down"),
         MenuCommand::MoveToNewWindow => t!("cmd-move-to-new-window"),
+        MenuCommand::CopyToNewWindow => t!("cmd-copy-to-new-window"),
         MenuCommand::MoveToOtherWindow => t!("cmd-move-to-other-window"),
         MenuCommand::CloseRight => t!("menu-close-tabs-right"),
         MenuCommand::CloseLeft => t!("menu-close-tabs-left"),
@@ -131,6 +132,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         | MenuCommand::OpenRecent(_)
         | MenuCommand::ImportKeymap(_)
         | MenuCommand::ShowTab(_)
+        | MenuCommand::ShowTableSheet(_)
         | MenuCommand::CompareWithTab(_)
         | MenuCommand::LatexProblem(_)
         | MenuCommand::RunSelect(_)

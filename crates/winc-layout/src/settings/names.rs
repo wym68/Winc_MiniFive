@@ -140,6 +140,7 @@ impl Setting {
             S::LspProblems => "lsp.problems",
             S::LspInitializeTimeout => "lsp.initializeTimeout",
             S::FixOnSave => "format.fixOnSave",
+            S::OrganizeImportsOnSave => "format.organizeImportsOnSave",
             S::SkipOnSave => "format.onSaveExclude",
             S::TerminalShell => "terminal.shell",
             S::TerminalStartFolder => "terminal.startFolder",
@@ -232,6 +233,7 @@ impl Setting {
             | S::CancelTheme => return None,
             S::ExplorerMenu | S::FileAssociations | S::DefaultApps => return None,
             S::OpenConfig
+            | S::OpenProjectConfig
             | S::ExportSettings
             | S::ImportSettings
             | S::InstallPlugin
@@ -397,6 +399,7 @@ impl Setting {
             Setting::InsertFinalNewline => t!("settings-insert-final-newline"),
             Setting::FormatOnSave => t!("settings-format-on-save"),
             Setting::FixOnSave => t!("settings-fix-on-save"),
+            Setting::OrganizeImportsOnSave => t!("settings-organize-imports-on-save"),
             Setting::SkipOnSave => t!("settings-skip-on-save"),
             Setting::LspAutoStart => t!("settings-lsp-auto-start"),
             Setting::LspInlayHints => t!("settings-lsp-inlay-hints"),
@@ -527,6 +530,7 @@ impl Setting {
             Setting::FileAssociations => t!("settings-file-associations"),
             Setting::DefaultApps => t!("settings-default-apps"),
             Setting::OpenConfig => t!("settings-open-config"),
+            Setting::OpenProjectConfig => t!("settings-open-project-config"),
             Setting::ExportSettings => t!("settings-export"),
             Setting::ImportSettings => t!("settings-import"),
             Setting::KeySearch => t!("settings-key-search"),
