@@ -1,8 +1,8 @@
 //! PDF 的逐页渲染：用系统的 PDF 渲染器（macOS 的 CoreGraphics、Windows 的
 //! `Windows.Data.Pdf`）把一页画成指定大小的位图，只做预览。其他平台（Linux、
 //! BSD）调用 poppler-utils 的命令行工具 `pdfinfo`、`pdftoppm`，没有安装时打开文档返回提示安装的
-//! 原因；这些平台上还可以读出各页的文字（[`TextSource`]）。目录（书签）和链接由 [`outline`]、
-//! [`links`] 直接读文件得到。
+//! 原因。各页的文字（[`TextSource`]）在这些平台和 Windows 上由 poppler 的 `pdftotext` 读出，macOS
+//! 上不提供。目录（书签）和链接由 [`outline`]、[`links`] 直接读文件得到。
 //!
 //! 按路径打开时只读取页数和各页大小。远端主机上的文件整份读进内存（[`read`]）后打开。Windows
 //! 按路径打开时，文档存续期间系统映射着整个文件，其他程序无法改写它。系统的 PDF 对象只能在打开
@@ -77,10 +77,12 @@ pub fn windows_pdf_used() -> bool {
 
 /// 删除打开的文档写出的临时文件，在进程退出前调用，之后不再打开 PDF。
 ///
-/// 只有调用 poppler-utils 的平台写临时文件，其他平台上不做任何事。
+/// 只有调用 poppler 的平台写临时文件，macOS 上不做任何事。
 pub fn remove_temporary_files() {
     #[cfg(not(any(target_os = "macos", windows)))]
     poppler::remove_temporary();
+    #[cfg(windows)]
+    win::text::remove_temporary();
 }
 
 /// 读入整个 PDF 文件 `path`，供 [`Document::from_bytes`] 打开。应在后台线程调用。
@@ -156,11 +158,15 @@ impl Document {
         Ok(Document { inner, pages })
     }
 
-    /// 读取文字的入口；系统的渲染器不提供文字的平台（macOS、Windows）上为 `None`。
+    /// 读取文字的入口；macOS 上不支持，为 `None`。
     pub fn text_source(&self) -> Option<TextSource> {
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(target_os = "macos")]
         {
             None
+        }
+        #[cfg(windows)]
+        {
+            Some(TextSource(self.inner.text_reader(&self.pages)))
         }
         #[cfg(not(any(target_os = "macos", windows)))]
         {

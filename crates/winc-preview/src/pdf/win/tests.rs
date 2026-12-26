@@ -1,6 +1,11 @@
 //! `win` 的测试：由 `pdftotext` 读出的文字和位置与 `Windows.Data.Pdf` 的页面对得上。
 
+use std::path::PathBuf;
+
+use winc_i18n::t;
+
 use super::super::Document;
+use super::text::choose;
 
 /// 两页的 PDF：第一页 612 × 792 点；第二页带裁切框，并旋转 90 度。
 fn sample() -> Vec<u8> {
@@ -65,4 +70,13 @@ fn text_lies_where_the_page_shows_it() {
     let second = pages[1].areas(0..6)[0];
     assert!(near(second.top, 36.0 / 504.0), "{second:?}");
     assert!(second.left < 564.0 / 664.0 && second.right > 564.0 / 664.0);
+}
+
+/// 没有安装，和装的是其他同名程序时，提示不同。
+#[test]
+fn a_missing_program_and_a_wrong_one_are_told_apart() {
+    let reason = |programs: &[PathBuf]| choose(programs).unwrap_err();
+    assert_eq!(reason(&[]), t!("preview-pdf-text-needs-poppler-windows"));
+    let other = std::env::current_exe().unwrap().with_file_name("other.exe");
+    assert_eq!(reason(&[other]), t!("preview-pdf-text-wrong-program"));
 }

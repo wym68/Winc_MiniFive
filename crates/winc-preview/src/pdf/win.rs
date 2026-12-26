@@ -6,6 +6,7 @@
 //! （`join`），首次调用时 `windows-core` 为该线程初始化多线程单元（MTA）。
 
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use winc_i18n::t;
@@ -18,8 +19,10 @@ use windows::Storage::StorageFile;
 use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream};
 use windows::core::HSTRING;
 
-use super::PageSize;
+use super::{PageSize, TextReader};
 use crate::image::Pixels;
+
+pub(super) mod text;
 
 /// 设备无关像素（DIP，1/96 英寸）换成点（1/72 英寸）的比例。
 const POINTS_PER_DIP: f64 = 72.0 / 96.0;
@@ -46,6 +49,8 @@ fn failed(error: windows::core::Error) -> String {
 /// 用 `Windows.Data.Pdf` 打开的 PDF 文档。
 pub(super) struct Document {
     doc: PdfDocument,
+    /// 读取文字用的文件；不能读取时为给用户看的原因。
+    file: Arc<Result<text::File, String>>,
 }
 
 impl Document {
@@ -58,7 +63,7 @@ impl Document {
         let doc = PdfDocument::LoadFromFileAsync(&file)
             .and_then(|op| op.join())
             .map_err(invalid)?;
-        Self::read(doc)
+        Self::read(doc, || Ok(text::File::original(path)))
     }
 
     /// 打开内存中的 PDF 内容 `bytes`（系统复制一份），返回文档和各页大小。
@@ -75,11 +80,14 @@ impl Document {
         let doc = PdfDocument::LoadFromStreamAsync(&stream)
             .and_then(|op| op.join())
             .map_err(invalid)?;
-        Self::read(doc)
+        Self::read(doc, || text::File::copy(bytes))
     }
 
-    /// 读出已打开的 `doc` 的各页大小。
-    fn read(doc: PdfDocument) -> Result<(Document, Vec<PageSize>), String> {
+    /// 读出已打开的 `doc` 的各页大小；读取文字用的文件由 `file` 给出。
+    fn read(
+        doc: PdfDocument,
+        file: impl FnOnce() -> Result<text::File, String>,
+    ) -> Result<(Document, Vec<PageSize>), String> {
         if doc.IsPasswordProtected().unwrap_or(false) {
             return Err(t!("preview-pdf-encrypted").to_owned());
         }
@@ -95,7 +103,13 @@ impl Document {
                 height: f64::from(size.Height) * POINTS_PER_DIP,
             });
         }
-        Ok((Document { doc }, pages))
+        let file = Arc::new(file());
+        Ok((Document { doc, file }, pages))
+    }
+
+    /// 返回读取各页文字的函数，可以交给其他线程；`pages` 为各页的大小。
+    pub(super) fn text_reader(&self, pages: &[PageSize]) -> TextReader {
+        text::reader(Arc::clone(&self.file), pages.to_vec())
     }
 
     /// 把第 `index` 页画成 `width × height` 像素的位图。
