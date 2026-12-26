@@ -379,6 +379,25 @@ jobs:
           cp /var/cache/apt/archives/*.deb ~/linux-packages/
           sudo apt-get install -y --no-install-recommends ${PACKAGES}
 
+      # The PDF text test runs pdftotext, which Windows does not have. With WINC_TEST_POPPLER set, the
+      # test fails instead of being skipped when the program is missing.
+      - name: Install Poppler
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          URL: https://github.com/oschwartz10612/poppler-windows/releases/download/v26.09.0-0/Release-26.09.0-0.zip
+          SHA256: 7a6f256a0ddf7536182246a5733331bf4677cbcc34f4663774947ad34556c8d0
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP poppler.zip
+          Invoke-WebRequest $env:URL -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne $env:SHA256) { throw 'Poppler checksum mismatch' }
+          $dir = Join-Path $env:RUNNER_TEMP poppler
+          Expand-Archive $zip $dir
+          $tool = Get-ChildItem $dir -Recurse -Filter pdftotext.exe | Select-Object -First 1
+          Add-Content $env:GITHUB_PATH $tool.DirectoryName
+          Add-Content $env:GITHUB_ENV 'WINC_TEST_POPPLER=1'
+
       - name: Test
         run: cargo test ${{ needs.changes.outputs.packages }} --locked --no-fail-fast
 
