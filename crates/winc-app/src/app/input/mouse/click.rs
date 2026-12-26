@@ -592,6 +592,7 @@ impl App {
         if !keeps_table {
             self.preview.table_layout.focused = false;
         }
+        self.settle_pdf_focus(&target);
 
         // 点击的目标由 `target_at` 决定（与悬停同一个顺序）；只有点击才有的规则写成前面的
         // 分支。
@@ -724,9 +725,21 @@ impl App {
                 // 独立的 PDF 标签要双击：同一窗格中单击即切换时，第二下会落在源码上。
                 if self.latex_pdf().is_some() {
                     self.latex_source_at(x, y);
-                } else if self.click_count(x, y) == 2 {
-                    self.synctex_from_pdf(x, y);
+                } else {
+                    // 按着 `⇧` 的第一下同时扩展选区。
+                    match self.click_count(x, y) {
+                        2 => {
+                            self.preview.pdf.text.selection = None;
+                            self.synctex_from_pdf(x, y);
+                        }
+                        count if self.on_pdf_text(x, y) => self.press_pdf_text(x, y, count),
+                        _ => {}
+                    }
                 }
+            }
+            Target::PdfText => {
+                let count = self.click_count(x, y);
+                self.press_pdf_text(x, y, count);
             }
             Target::Tab(index, true) => {
                 self.pointer.close_pressed = self.editor.documents.get(index).map(|d| d.id);

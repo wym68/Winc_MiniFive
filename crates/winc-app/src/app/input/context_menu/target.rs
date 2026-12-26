@@ -45,6 +45,8 @@ pub enum MenuTarget {
     Editor(DocumentId),
     /// 当前标签显示的图片（图片、SVG 的预览，含分栏预览右侧的 SVG）。
     Picture,
+    /// PDF 预览的正文。
+    Pdf,
     /// Markdown 预览（分栏右边，或只看预览时整个编辑区），可带有点中的链接。
     Markdown(Option<MarkdownMenuLink>),
     /// Markdown 预览中块把手上的单元：一个顶层块，或顶层列表中的一项。带着弹出菜单时的文档

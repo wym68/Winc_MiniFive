@@ -163,6 +163,11 @@ impl App {
                     self.copy_shown_picture();
                 }
             }
+            MenuTarget::Pdf => match command {
+                MenuCommand::Copy => self.copy_pdf_text(),
+                MenuCommand::SelectAll => self.select_all_pdf(),
+                _ => {}
+            },
             MenuTarget::Markdown(link) => match command {
                 MenuCommand::CopyLinkText => {
                     if let Some(link) = link {

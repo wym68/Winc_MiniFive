@@ -1,10 +1,10 @@
 //! PDF 预览的测试：翻页、缩放、查找和位置的记录。
 
-use winc_preview::pdf::{OutlineItem, PageSize};
+use winc_preview::pdf::{OutlineItem, PageSize, PageText};
 use winit::keyboard::NamedKey;
 
 use super::*;
-use crate::app::preview::pdf::ContentsTarget;
+use crate::app::preview::pdf::{ContentsTarget, page_rects};
 use winc_keymap::Action;
 
 /// 预览中的 PDF 可以被其他程序改写，例如 LaTeX、Typst 重新编译：预览不占用文件，改写后按新的
@@ -161,4 +161,82 @@ fn searching_the_outline_jumps_and_keeps_collapsed_entries() {
     app.toggle_pdf_thumbnails();
     app.settle_focus();
     assert_eq!(app.focus, Focus::Editor);
+}
+
+/// 每行一个词的一页文字，行宽 400、行高 20，左上角为 (100, 100)；页面大小同 [`contents_app`]。
+fn text_page(lines: &[&str]) -> String {
+    let tag = |name: &str, y: usize| {
+        let bottom = y + 20;
+        format!(r#"<{name} xMin="100" yMin="{y}" xMax="500" yMax="{bottom}">"#)
+    };
+    let lines = lines.iter().enumerate().map(|(i, text)| {
+        let y = 100 + i * 100;
+        let (line, word) = (tag("line", y), tag("word", y));
+        format!("<block>\n{line}\n{word}{text}</word>\n</line>\n</block>\n")
+    });
+    let lines: String = lines.collect();
+    format!("<page width=\"600\" height=\"800\">\n{lines}</page>\n")
+}
+
+/// 给 `app` 中的 PDF 填入各页的文字。
+fn fill_text(app: &mut App, pages: &[&[&str]]) {
+    let size = PageSize {
+        width: 600.0,
+        height: 800.0,
+    };
+    let output: String = pages.iter().map(|lines| text_page(lines)).collect();
+    let texts = PageText::parse(&output, &vec![size; pages.len()]).unwrap();
+    app.preview.pdf.fill_text_for_test(texts);
+}
+
+/// 第 `page` 页上 (`x`, `y`) 处（点）的窗口坐标。
+fn on_page(app: &App, page: usize, x: f32, y: f32) -> (f32, f32) {
+    let pdf = &app.preview.pdf;
+    let sizes = pdf.pages.as_ref().unwrap().as_ref().unwrap();
+    let left = pdf.area.x + pdf.strip.w;
+    let (rects, ..) = page_rects(sizes, pdf.area.right() - left, pdf.zoom);
+    let rect = rects[page];
+    let at = (rect.x + x / 600.0 * rect.w, rect.y + y / 800.0 * rect.h);
+    (left + at.0 - pdf.scroll_x, pdf.area.y + at.1 - pdf.scroll)
+}
+
+/// 拖选的文字跨行复制，右键菜单、全选作用于 PDF；文件重新打开后旧的选区不再生效。
+#[test]
+fn text_dragged_over_in_a_pdf_is_copied() {
+    let mut app = contents_app("pdf-select");
+    let pages: [&[&str]; 4] = [&["abcdefgh", "天地玄黄"], &["second"], &[], &["last"]];
+    fill_text(&mut app, &pages);
+    paint(&mut app);
+
+    // 从第一行中间拖到第二行中间；各字等宽，分界在行宽的一半处。
+    let (from, to) = (
+        on_page(&app, 0, 300.0, 110.0),
+        on_page(&app, 0, 300.0, 210.0),
+    );
+    app.on_mouse_move(from.0, from.1);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_move(to.0, to.1);
+    app.on_mouse_up(MouseButton::Left);
+    assert!(app.run_action(Action::Copy));
+    assert_eq!(app.clipboard_text().as_deref(), Some("efgh\n天地"));
+
+    // 焦点在目录上时仍复制 PDF 中的选区。
+    click_contents(&mut app, ContentsTarget::Row(0));
+    app.set_clipboard(String::new(), false);
+    assert!(app.run_action(Action::Copy));
+    assert_eq!(app.clipboard_text().as_deref(), Some("efgh\n天地"));
+
+    // 单击取消选区，全选包含每一页。
+    let blank = on_page(&app, 0, 550.0, 160.0);
+    click(&mut app, blank);
+    assert_eq!(app.pdf_selected_text(), None);
+    assert!(app.run_action(Action::SelectAll));
+    let all = "abcdefgh\n天地玄黄\nsecond\nlast";
+    assert_eq!(app.pdf_selected_text().as_deref(), Some(all));
+
+    // 磁盘上的文件改变：重新打开，选区随旧的文字一起丢弃。
+    let id = app.editor.active().unwrap().id;
+    app.editor.document_mut(id).unwrap().revision += 1;
+    app.advance_pdf();
+    assert_eq!(app.preview.pdf.text.selection, None);
 }

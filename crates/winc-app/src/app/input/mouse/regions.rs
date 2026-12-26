@@ -485,8 +485,28 @@ impl App {
             && !self.over_result_overflow_row(y)
     }
 
+    /// PDF 预览中 (`x`, `y`) 处的目标：左栏、回到源码、选字；不在其中时为 `None`。
+    pub(super) fn pdf_target(&self, x: f32, y: f32) -> Option<Target> {
+        self.pdf_strip_target(x, y)
+            .or_else(|| self.on_pdf_source(x, y).then_some(Target::LatexSource))
+            .or_else(|| self.on_pdf_text(x, y).then_some(Target::PdfText))
+    }
+
+    /// 按下 `target` 后，分栏时键盘是否作用于 PDF：点在 PDF 或它的左栏上时为真，点在工具栏、滚动条
+    /// 或查找条上时不变，点在其他位置时为假。
+    pub(super) fn settle_pdf_focus(&mut self, target: &Target) {
+        let focused = &mut self.preview.pdf.text.focused;
+        *focused = match target {
+            Target::PdfText | Target::PdfThumb(_) | Target::PdfContents(_) => true,
+            Target::PdfTool(_)
+            | Target::Scrollbar(Scrollbar::Pdf | Scrollbar::PdfStrip, _)
+            | Target::Search => *focused,
+            _ => false,
+        };
+    }
+
     /// PDF 预览的左栏中 (`x`, `y`) 处的目标，空白处为 [`Target::Blocked`]；不在左栏中时为 `None`。
-    pub(super) fn pdf_strip_target(&self, x: f32, y: f32) -> Option<Target> {
+    fn pdf_strip_target(&self, x: f32, y: f32) -> Option<Target> {
         if (self.pdf_strip_edge()).is_some_and(|edge| edge.contains(x, y)) {
             return Some(Target::PdfContents(ContentsTarget::Edge));
         }

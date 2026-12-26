@@ -674,6 +674,7 @@ impl App {
             Drag::LogText => self.drag_log_text(x, y),
             Drag::Hex => self.drag_hex(x, y),
             Drag::MarkdownText => self.drag_markdown(x, y),
+            Drag::PdfText => self.drag_pdf_text(x, y),
             Drag::MarkdownBlock => self.drag_markdown_block(x, y),
             Drag::ImageResize => self.drag_image_resize(x),
             Drag::PageSlider { doc, rect, high } => self.drag_page_slider(doc, rect, high, false),
@@ -932,7 +933,7 @@ impl App {
         if self.pointer.drag == Drag::MarkdownBlock {
             return self.markdown_drag_autoscrolling();
         }
-        if self.diff_drag_autoscrolling() {
+        if self.diff_drag_autoscrolling() || self.pdf_drag_autoscrolling() {
             return true;
         }
         if self.pointer.drag == Drag::TerminalSelect {

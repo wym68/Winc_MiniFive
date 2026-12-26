@@ -358,7 +358,7 @@ impl App {
             Target::PdfContents(target) => Hover::PdfContents(target),
             Target::LatexStatus => Hover::LatexStatus,
             Target::LatexProblem(line) => Hover::LatexProblem(line),
-            Target::LatexSource => Hover::None,
+            Target::LatexSource | Target::PdfText => Hover::None,
             Target::Tab(index, on_close) => Hover::Tab(index, on_close),
             Target::RulerChange(hunk) => Hover::RulerChange(hunk),
             // 指针从诊断移到诊断卡片上时仍指着该诊断，卡片保持显示。
@@ -930,11 +930,8 @@ impl App {
         if self.hits.latex_status.contains(x, y) {
             return Target::LatexStatus;
         }
-        if let Some(target) = self.pdf_strip_target(x, y) {
+        if let Some(target) = self.pdf_target(x, y) {
             return target;
-        }
-        if self.on_pdf_source(x, y) {
-            return Target::LatexSource;
         }
         // 在预览上按下时选择文字并获得焦点，以便用键盘滚动和复制。可编辑的预览中停在链接上时
         // 记下是哪个链接，用来提示地址。
@@ -1344,6 +1341,8 @@ pub(super) enum Target {
     LatexProblem(usize),
     /// 按住 ⌘ 点击编译出的 PDF，或按住 ⇧ 点击 PDF 标签的页面：回到源码。
     LatexSource,
+    /// PDF 正文中可以选择文字的区域。
+    PdfText,
     /// 跳转条，或正在输入名称的行。
     Prompt,
     /// 文件树上方的按名称筛选框。

@@ -10,6 +10,7 @@ use winc_editor::{COPY_LIMIT, DocumentId};
 
 #[cfg(target_os = "linux")]
 use crate::app::Drag;
+use crate::app::preview::pdf::At;
 use crate::app::terminal::Point;
 use crate::app::{App, Focus};
 
@@ -82,6 +83,13 @@ pub(in crate::app) enum Picked {
         from: usize,
         to: usize,
     },
+    /// 文档 `id` 的 PDF 中选中的文字，`generation` 是打开的序号。
+    Pdf {
+        id: DocumentId,
+        generation: u64,
+        from: At,
+        to: At,
+    },
     /// 插件文档的快照和选区序号。
     View(DocumentId, u64),
     /// 终端标签 `id` 中的选区。
@@ -105,6 +113,7 @@ impl App {
                     _ => Picked::Nothing,
                 }
             }
+            Focus::Editor if self.pdf_text_focused() => self.picked_pdf(),
             Focus::Editor if self.preview_has_focus() => self
                 .preview_page()
                 .and_then(|tab| self.document_selection(tab).map(|n| Picked::View(tab, n)))
@@ -164,6 +173,7 @@ impl App {
                 })
             }
             Picked::Preview { .. } => self.markdown_selected_text().map(Selected::copied),
+            Picked::Pdf { .. } => self.pdf_selected_text().map(Selected::copied),
             Picked::Terminal { .. } => {
                 let text = self.terminal.tab()?.selected_text_lossy()?;
                 Some(Selected::copied(text))
@@ -242,6 +252,9 @@ impl App {
             Some(Picked::Preview { id, .. }) => {
                 let selection = self.preview.markdown.selection;
                 active(id).is_some() && selection.is_none_or(|(a, b)| a == b)
+            }
+            Some(Picked::Pdf { id, .. }) => {
+                active(id).is_some() && self.preview.pdf.text.range().is_none()
             }
             Some(Picked::Terminal { id, .. }) => (self.terminal.tab())
                 .is_some_and(|tab| tab.id == id && tab.selection_range().is_none()),

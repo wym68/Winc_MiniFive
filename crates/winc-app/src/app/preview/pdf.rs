@@ -9,22 +9,25 @@
 
 use crate::app::ScrollTarget;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
 use cpui_render::Rect;
 use winc_editor::{DocumentId, Unsupported};
 use winc_preview::image::Pixels;
-use winc_preview::pdf::{Document, OutlineItem, PageSize};
+use winc_preview::pdf::{Document, OutlineItem, PageSize, PageText, TextSource};
 use winit::keyboard::{Key, NamedKey};
 
 use crate::app::animation::{Clock, PDF_MOTION};
 use crate::app::{App, UserEvent};
 
 mod contents;
+mod text;
 mod tools;
 
 pub use contents::{Contents, ContentsTarget};
+pub(crate) use text::{At, Text};
 
 /// 方向键每次滚动的距离（逻辑像素）：约为正文三行的高度。
 const ARROW_STEP: f32 = 48.0;
@@ -127,6 +130,14 @@ impl PagedDocument {
         match self {
             PagedDocument::Pdf(doc) => doc.pages(),
             PagedDocument::Pptx(deck) => deck.pages(),
+        }
+    }
+
+    /// 读取文字的入口；演示文稿和系统不提供文字的平台上为 `None`。
+    fn text_source(&self) -> Option<TextSource> {
+        match self {
+            PagedDocument::Pdf(doc) => doc.text_source(),
+            PagedDocument::Pptx(_) => None,
         }
     }
 
@@ -238,8 +249,8 @@ fn take_next(
 
 /// 渲染线程送回的结果，带有打开时的序号：序号与当前序号不同时说明文档已经更换，结果丢弃。
 enum Done {
-    /// 打开的结果：各页大小，或失败的原因。
-    Opened(u64, Result<Vec<PageSize>, String>),
+    /// 打开的结果：各页大小和读取文字的入口，或失败的原因。
+    Opened(u64, Result<(Vec<PageSize>, Option<TextSource>), String>),
     /// 渲染完的一页：页号、请求的位图宽度、是否为缩略图、深色主题色，以及位图或失败的原因。
     Rendered(
         u64,
@@ -251,6 +262,8 @@ enum Done {
     ),
     /// 读出的目录（书签）；没有目录、读不出来时为空。
     Outline(u64, Vec<OutlineItem>),
+    /// 读出的一批页的文字，或失败的原因。
+    Text(u64, Range<usize>, Result<Vec<PageText>, String>),
 }
 
 /// 当前标签的 PDF 预览。
@@ -324,6 +337,8 @@ pub(crate) struct PdfPreview {
     pub current: usize,
     /// 左栏显示目录时的状态。
     pub contents: Contents,
+    /// 各页的文字和选区。
+    pub(crate) text: Text,
     /// 上一帧正文左侧为左栏留出的宽度（逻辑像素），见 [`PdfPreview::reserve_strip`]。
     strip_reserved: f32,
     /// 右下角工具栏的显示状态。
@@ -375,6 +390,7 @@ impl Default for PdfPreview {
             strip_height: 0.0,
             current: 0,
             contents: Contents::default(),
+            text: Text::default(),
             strip_reserved: 0.0,
             tools: tools::Tools::default(),
             synced: None,
@@ -467,6 +483,7 @@ impl PdfPreview {
         self.strip_height = 0.0;
         self.current = 0;
         self.contents = Contents::default();
+        self.text = Text::default();
         self.tools = tools::Tools::default();
     }
 
@@ -480,6 +497,7 @@ impl PdfPreview {
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
         self.failed.clear();
+        self.text.clear();
         if matches!(self.pages, Some(Err(_))) {
             self.pages = None;
         }
@@ -678,8 +696,10 @@ impl App {
             let pdf = &mut self.preview.pdf;
             // LaTeX 重新编译后路径可能不同：仍是同一文档，保留收起的条目。
             let contents = same.then(|| std::mem::take(&mut pdf.contents));
+            let focused = same && pdf.text.focused;
             pdf.reset();
             pdf.contents = contents.unwrap_or_default();
+            pdf.text.focused = focused;
             pdf.scroll = scroll.unwrap_or(0.0);
             pdf.restore = saved;
             pdf.path = Some(path.clone());
@@ -724,8 +744,8 @@ impl App {
                         return;
                     }
                 };
-                let pages = document.pages().to_vec();
-                if sender.send(Done::Opened(generation, Ok(pages))).is_err() {
+                let opened = (document.pages().to_vec(), document.text_source());
+                if sender.send(Done::Opened(generation, Ok(opened))).is_err() {
                     return;
                 }
                 notify();
@@ -792,7 +812,24 @@ impl App {
             let pdf = &mut self.preview.pdf;
             match done {
                 Done::Opened(generation, opened) if generation == pdf.generation => {
-                    pdf.opened(opened.map(Arc::from));
+                    let (pages, source) = match opened {
+                        Ok((pages, source)) => (Ok(pages), source),
+                        Err(reason) => (Err(reason), None),
+                    };
+                    let count = pages.as_ref().map_or(0, Vec::len);
+                    let (sender, proxy) = (pdf.sender.clone(), self.link.proxy.clone());
+                    pdf.text.start(source, count, move |pages, read| {
+                        if sender.send(Done::Text(generation, pages, read)).is_ok()
+                            && let Some(proxy) = &proxy
+                        {
+                            let _ = proxy.send_event(UserEvent::ImageReady);
+                        }
+                    });
+                    pdf.opened(pages.map(Arc::from));
+                    changed = true;
+                }
+                Done::Text(generation, pages, read) if generation == pdf.generation => {
+                    pdf.text.receive(pages, read);
                     changed = true;
                 }
                 Done::Outline(generation, items) if generation == pdf.generation => {
@@ -889,16 +926,22 @@ impl App {
     }
 
     /// 处理 PDF 预览中的按键：上下方向键滚动一小段，`PageUp`、`PageDown`、空格滚动一屏，
-    /// `Home`、`End` 到开头、结尾。返回是否处理；当前标签不是 PDF 时返回 `false`。
+    /// `Home`、`End` 到开头、结尾，`Esc` 取消选区。返回是否处理；当前标签不是 PDF 时返回 `false`。
     pub(in crate::app) fn pdf_key(&mut self, key: &Key) -> bool {
-        // 分栏时键盘编辑左侧的源码。
-        let whole = (self.editor.active()).is_some_and(|d| {
-            d.unsupported
-                .as_ref()
-                .is_some_and(Unsupported::reads_as_pages)
-                || d.preview_mode() == winc_editor::PreviewMode::Preview
-        });
-        self.preview.pdf.doc.is_some() && whole && self.pdf_scroll_key(key)
+        if self.preview.pdf.doc.is_none() {
+            return false;
+        }
+        // 分栏时键盘编辑左侧的源码，最近一次点击在 PDF 上时作用于 PDF。
+        self.pdf_yields_typing(key);
+        if !self.pdf_alone() && !self.pdf_text_focused() {
+            return false;
+        }
+        if *key == Key::Named(NamedKey::Escape) && self.preview.pdf.text.selection.take().is_some()
+        {
+            self.request_redraw();
+            return true;
+        }
+        self.pdf_scroll_key(key)
     }
 
     /// 按 `key` 滚动 PDF 预览，返回是否为滚动用的按键。

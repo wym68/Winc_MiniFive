@@ -185,6 +185,8 @@ impl App {
             MenuTarget::Terminal(id, block)
         } else if self.picture_context_target(x, y) {
             MenuTarget::Picture
+        } else if self.pdf_context_target(x, y) {
+            MenuTarget::Pdf
         } else if self.markdown_context_target(x, y) {
             MenuTarget::Markdown(MarkdownMenuLink::at(self, x, y))
         } else if self.combined_active() && self.layout.editor.contains(x, y) {
@@ -469,6 +471,10 @@ impl App {
                 menu
             }
             MenuTarget::Picture => vec![MenuEntry::Item(MenuCommand::CopyImage, true)],
+            MenuTarget::Pdf => vec![
+                MenuEntry::Item(MenuCommand::Copy, self.preview.pdf.text.range().is_some()),
+                MenuEntry::Item(MenuCommand::SelectAll, true),
+            ],
             MenuTarget::Editor(id) => 'editor: {
                 let Some(doc) = self.editor.document(*id) else {
                     return;
@@ -1307,6 +1313,7 @@ impl App {
                 Context::Markdown
             }
             MenuTarget::Editor(_)
+            | MenuTarget::Pdf
             | MenuTarget::PageCopy(..)
             | MenuTarget::Diff(..)
             | MenuTarget::DiffGutter(..)

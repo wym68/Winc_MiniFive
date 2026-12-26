@@ -7,8 +7,8 @@
 
 use cpui_render::{Font, Frame, Rect};
 
-use crate::app::preview::pdf::{ContentsTarget, GAP, PdfTool, ZOOM_RANGE};
-use crate::app::{App, Hover};
+use crate::app::preview::pdf::{At, ContentsTarget, GAP, PdfTool, ZOOM_RANGE};
+use crate::app::{App, Focus, Hover};
 use winc_theme::{Palette, RADIUS_POPUP};
 
 mod contents;
@@ -130,6 +130,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                 }
             }
         }
+        draw_selection(app, frame, i, page, body);
     }
     wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
     let wanted: Vec<(usize, u32, u32)> = wanted.into_iter().map(|(_, page)| page).collect();
@@ -174,6 +175,50 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     let owner = app.editor.active().map_or(0, |doc| doc.id.0);
     let bar = crate::view::ScrollArea::Pdf;
     crate::view::draw_scrollbar(app, frame, bar, owner, area, scroll, height);
+}
+
+/// 选区底色的不透明度：底色画在页面的位图之上，需要透出文字。
+const SELECTION_ALPHA: f32 = 0.45;
+
+/// 在第 `index` 页（窗口坐标 `page`）上画选区的底色，并请求这一页的文字。
+fn draw_selection(app: &mut App, frame: &mut Frame<'_>, index: usize, page: Rect, body: Rect) {
+    app.preview.pdf.text.request(index);
+    let Some(range) = app.preview.pdf.text.range() else {
+        return;
+    };
+    let focused = app.window.focused && app.focus == Focus::Editor && app.pdf_find_subject();
+    let color = match focused {
+        true => app.palette.selection,
+        false => app.palette.selection_inactive,
+    };
+    draw_range(
+        app,
+        frame,
+        range,
+        (index, page),
+        color.alpha(SELECTION_ALPHA),
+        body,
+    );
+}
+
+/// 在第 `index` 页（窗口坐标 `page`）上给文字范围 `range` 铺底色 `color`。
+fn draw_range(
+    app: &App,
+    frame: &mut Frame<'_>,
+    range: (At, At),
+    (index, page): (usize, Rect),
+    color: cpui_render::Color,
+    clip: Rect,
+) {
+    for area in app.preview.pdf.text.areas(range, index) {
+        let rect = Rect::new(
+            page.x + area.left * page.w,
+            page.y + area.top * page.h,
+            (area.right - area.left) * page.w,
+            (area.bottom - area.top) * page.h,
+        );
+        frame.rect_clipped(rect, 0.0, color, clip);
+    }
 }
 
 /// 画左栏中的缩略图，返回这一帧需要的缩略图：（页号，位图宽度，位图高度）。

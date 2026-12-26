@@ -14,6 +14,7 @@ impl App {
         };
         match named {
             NamedKey::Escape => {
+                self.preview.pdf.text.focused = false;
                 self.set_focus(Focus::Editor);
                 self.request_redraw();
                 return;
@@ -86,7 +87,10 @@ impl App {
                     true
                 });
             }
-            Key::Named(NamedKey::Escape) => self.set_focus(Focus::Editor),
+            Key::Named(NamedKey::Escape) => {
+                self.preview.pdf.text.focused = false;
+                self.set_focus(Focus::Editor);
+            }
             Key::Named(NamedKey::ArrowDown) => self.set_focus(Focus::PdfContents),
             Key::Named(NamedKey::Enter) => {
                 if let Some(i) = contents.selected {
