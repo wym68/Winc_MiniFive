@@ -414,6 +414,7 @@ const MARKDOWN: &[Field] = &[
 const LATEX: &[Field] = &[
     string_field!("path", latex_path),
     bool_field!("focusMode", latex_focus),
+    bool_field!("syncScroll", latex_sync_scroll),
 ];
 
 /// `update` 一节。

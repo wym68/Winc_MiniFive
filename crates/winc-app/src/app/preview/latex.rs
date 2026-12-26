@@ -657,8 +657,13 @@ impl App {
         lines
     }
 
-    /// 分栏时让 PDF 对齐左侧顶端那一行；每次绘制前调用。
+    /// 分栏时让 PDF 对齐左侧顶端那一行；设置中关闭了跟随时不对齐。每次绘制前调用。
     pub(crate) fn sync_latex_pdf(&mut self) {
+        if self.config.latex_sync_scroll == Some(false) {
+            // 重新开启后立即对齐一次。
+            self.preview.pdf.synced = None;
+            return;
+        }
         let Some((id, _, serial)) = self.latex_pdf() else {
             return;
         };
@@ -672,34 +677,65 @@ impl App {
         if self.preview.pdf.synced == Some(key) {
             return;
         }
-        let Some(synctex) = (self.preview.latex.builds.get(&id)).and_then(|b| b.synctex.clone())
-        else {
-            return;
-        };
         // 重新打开期间显示的仍是原来的页，等新的页打开后再对齐。
         if self.preview.pdf.reopening {
             return;
         }
-        let Some(Ok(pages)) = self.preview.pdf.pages.clone() else {
-            return;
-        };
         let (Some(path), line) = (
             doc.path.clone(),
             super::markdown::text_line(doc, doc.scroll_line),
         ) else {
             return;
         };
-        let Some((page, _, v)) = synctex.forward(&path, line.floor() as usize + 1) else {
+        let Some((page, top)) = self.latex_place(id, &path, line.floor() as usize + 1) else {
             return;
         };
-        let Some(size) = pages.get(page) else {
-            return;
-        };
-        let top = ((v - SYNC_LEAD) / size.height as f32).clamp(0.0, 1.0);
         if self.preview.pdf.scroll_to_place(page, top) {
             self.preview.pdf.synced = Some(key);
             self.request_redraw();
         }
+    }
+
+    /// 源文件 `path` 的第 `line` 行（从 1 起）在文档 `id` 编译出的 PDF 中的页和页内的比例。
+    fn latex_place(&self, id: DocumentId, path: &Path, line: usize) -> Option<(usize, f32)> {
+        let synctex = self.preview.latex.builds.get(&id)?.synctex.as_ref()?;
+        let (page, _, v) = synctex.forward(path, line)?;
+        let size = self.preview.pdf.pages.as_ref()?.as_ref().ok()?.get(page)?;
+        let top = ((v - SYNC_LEAD) / size.height as f32).clamp(0.0, 1.0);
+        Some((page, top))
+    }
+
+    /// 分栏并且关闭了跟随时，让右侧的 PDF 对齐源文件 `path` 的第 `line` 行（从 1 起），没有对应的
+    /// 内容时在状态栏说明。没有对照可用时返回 `false`。
+    pub(super) fn latex_pdf_from_source(&mut self, path: &Path, line: usize) -> bool {
+        let Some((id, _, _)) = self.latex_pdf() else {
+            return false;
+        };
+        let known = (self.preview.latex.builds.get(&id)).is_some_and(|b| b.synctex.is_some());
+        if self.config.latex_sync_scroll != Some(false) || !known {
+            return false;
+        }
+        match self.latex_place(id, path, line) {
+            Some((page, top)) => {
+                self.preview.pdf.scroll_to_place(page, top);
+                self.request_redraw();
+            }
+            None => self.flash(t!("synctex-no-place")),
+        }
+        true
+    }
+
+    /// 测试中直接填入当前文档的编译结果：不运行 TeX。
+    #[cfg(test)]
+    pub(in crate::app) fn fill_latex_for_test(&mut self, pdf: PathBuf, synctex: Synctex) {
+        let id = self.editor.active().unwrap().id;
+        let build = Build {
+            done: true,
+            pdf: Some((pdf, 1)),
+            synctex: Some(Arc::new(synctex)),
+            ..Build::default()
+        };
+        self.preview.latex.builds.insert(id, build);
     }
 
     /// 跳到 PDF 上 (`x`, `y`) 处对应的源码行，返回是否找到。

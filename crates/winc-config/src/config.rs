@@ -310,6 +310,8 @@ pub struct Config {
     pub latex_path: Option<String>,
     /// 编辑 LaTeX 时是否淡化光标所在段落以外的文字（专注模式），默认为否。
     pub latex_focus: Option<bool>,
+    /// 分栏时编译出的 PDF 是否跟随源码滚动，默认为是。
+    pub latex_sync_scroll: Option<bool>,
     /// 打开 PDF 时的缩放，默认为适应宽度。
     pub pdf_zoom: Option<PdfZoom>,
     /// 复制 PDF 中的文字时是否合并段落内的换行，默认为是。

@@ -196,6 +196,7 @@ impl Setting {
             | Setting::MarkdownShortcuts
             | Setting::MarkdownFocus
             | Setting::LatexFocus
+            | Setting::LatexSyncScroll
             | Setting::PdfJoinLines
             | Setting::PdfConfirmLinks
             | Setting::MarkdownTypewriter

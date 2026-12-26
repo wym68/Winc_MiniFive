@@ -110,3 +110,47 @@ fn the_pdf_built_from_the_source_is_chosen() {
     double_click_line(&mut app, 12);
     assert_eq!(active_path(&app), ours);
 }
+
+/// 分栏预览的 PDF 默认跟随源码滚动；关闭后停在原处，`⇧` 双击源码时才滚动，重新开启后立即对齐。
+#[test]
+fn the_latex_preview_follows_the_source_unless_turned_off() {
+    let (tex, out) = project("latex-follow");
+    std::fs::write(&tex, "text\n".repeat(200)).unwrap();
+    let pdf = out.join("main.pdf");
+    std::fs::write(&pdf, "%PDF-1.4\n").unwrap();
+    let mut app = app_with(&tex, false);
+    let synctex = winc_preview::synctex::Synctex::parse(&sample(&tex, 1), &out);
+    app.fill_latex_for_test(pdf, synctex);
+    app.set_preview_mode(PreviewMode::Split);
+    paint(&mut app);
+    app.advance_pdf();
+    let page = PageSize {
+        width: 600.0,
+        height: 800.0,
+    };
+    app.preview.pdf.fill_for_test(vec![page; 6], &[]);
+    paint(&mut app);
+    let frame = |app: &mut App| {
+        app.sync_latex_pdf();
+        paint(app);
+        app.pdf_reading().unwrap().0
+    };
+    let scroll = |app: &mut App, line: f64| {
+        app.editor.active_mut().unwrap().scroll_line = line;
+    };
+    assert_eq!(frame(&mut app), 0);
+    scroll(&mut app, 14.0);
+    assert_eq!(frame(&mut app), 1);
+
+    app.settings_toggle(winc_layout::Setting::LatexSyncScroll);
+    scroll(&mut app, 0.0);
+    assert_eq!(frame(&mut app), 1);
+    double_click_line(&mut app, 1);
+    assert_eq!(frame(&mut app), 0);
+    assert_eq!(active_path(&app), tex);
+    double_click_line(&mut app, 15);
+    assert_eq!(frame(&mut app), 1);
+
+    app.settings_toggle(winc_layout::Setting::LatexSyncScroll);
+    assert_eq!(frame(&mut app), 0);
+}

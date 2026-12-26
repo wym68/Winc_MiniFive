@@ -88,6 +88,7 @@ impl App {
             Setting::MarkdownShortcuts => self.config.markdown_shortcuts != Some(false),
             Setting::MarkdownFocus => self.config.markdown_focus == Some(true),
             Setting::LatexFocus => self.config.latex_focus == Some(true),
+            Setting::LatexSyncScroll => self.config.latex_sync_scroll != Some(false),
             Setting::PdfJoinLines => self.config.pdf_join_lines != Some(false),
             Setting::PdfConfirmLinks => self.config.pdf_confirm_links != Some(false),
             Setting::MarkdownTypewriter => self.config.markdown_typewriter == Some(true),
@@ -298,6 +299,7 @@ impl App {
             Setting::MarkdownShortcuts => self.config.markdown_shortcuts = Some(on),
             Setting::MarkdownFocus => self.config.markdown_focus = Some(on),
             Setting::LatexFocus => self.config.latex_focus = Some(on),
+            Setting::LatexSyncScroll => self.config.latex_sync_scroll = Some(on),
             Setting::PdfJoinLines => self.config.pdf_join_lines = Some(on),
             Setting::PdfConfirmLinks => {
                 self.config.pdf_confirm_links = Some(on);

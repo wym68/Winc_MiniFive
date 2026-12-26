@@ -277,6 +277,8 @@ pub enum Setting {
     LatexPath,
     /// 编辑 LaTeX 时淡化光标所在段落以外的文字（`latex.focusMode`）。
     LatexFocus,
+    /// 分栏时编译出的 PDF 跟随源码滚动（`latex.syncScroll`）。
+    LatexSyncScroll,
     /// 打开 PDF 时的缩放（`pdf.zoom`）。
     PdfZoom,
     /// 复制 PDF 中的文字时合并段落内的换行（`pdf.joinLines`）。

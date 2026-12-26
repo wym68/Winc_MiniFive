@@ -205,7 +205,8 @@ impl App {
             .retain(|path, _| documents.iter().any(|d| d.path.as_ref() == Some(path)));
     }
 
-    /// 从当前 `.tex` 的位置 `pos`（字符偏移）跳到 PDF；当前标签不是本机的 `.tex`，或没有打开
+    /// 从当前 `.tex` 的位置 `pos`（字符偏移）跳到 PDF：分栏预览没有跟随源码时为右侧的 PDF，否则为
+    /// 打开的 PDF 标签。当前标签不是本机的 `.tex`，或没有打开
     /// PDF 时返回 `false`。
     pub(in crate::app) fn synctex_from_source(&mut self, pos: usize) -> bool {
         let Some((_, source)) = self.local_tex() else {
@@ -215,6 +216,9 @@ impl App {
             return false;
         };
         let line = doc.text().pos_to_line_col(pos).0 + 1;
+        if self.latex_pdf_from_source(&source, line) {
+            return true;
+        }
         let pdfs = self.open_pdfs();
         if pdfs.is_empty() {
             return false;

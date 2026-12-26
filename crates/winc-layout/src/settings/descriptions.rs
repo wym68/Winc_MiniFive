@@ -207,6 +207,7 @@ impl Setting {
             Setting::AiVerifyCertificate => Some(t!("settings-ai-verify-certificate-desc")),
             Setting::LatexPath => Some(t!("settings-latex-path-desc")),
             Setting::LatexFocus => Some(t!("settings-latex-focus-desc")),
+            Setting::LatexSyncScroll => Some(t!("settings-latex-sync-scroll-desc")),
             Setting::PdfZoom => Some(t!("settings-pdf-zoom-desc")),
             Setting::PdfJoinLines => Some(t!("settings-pdf-join-lines-desc")),
             Setting::PdfConfirmLinks => Some(t!("settings-pdf-confirm-links-desc")),

@@ -421,7 +421,7 @@ impl SettingsPage {
                 ),
                 group(
                     t!("settings-group-latex"),
-                    vec![S::LatexPath, S::LatexFocus],
+                    vec![S::LatexPath, S::LatexSyncScroll, S::LatexFocus],
                 ),
             ],
             SettingsPage::Pdf => vec![
@@ -800,6 +800,7 @@ impl Setting {
             S::MarkdownSelectionToolbar
             | S::LatexPath
             | S::LatexFocus
+            | S::LatexSyncScroll
             | S::SplitPreviewPosition => SettingsPage::Markdown,
             S::PdfZoom | S::PdfJoinLines | S::PdfConfirmLinks => SettingsPage::Pdf,
             S::MarkdownImageFolder | S::MarkdownImageName => SettingsPage::Markdown,
