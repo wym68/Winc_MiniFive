@@ -173,7 +173,8 @@ impl PagedDocument {
 /// 在渲染线程上打开 PDF 或 PPTX 文件 `path`，读出的目录和链接标上打开的序号 `generation` 后传入
 /// `send`。
 ///
-/// 远端主机上的文件只读一次（[`winc_preview::pdf::read`]），文档、目录和链接共用；读取失败时目录为空。
+/// 远端主机上的文件只读一次（[`winc_preview::pdf::read`]），文档、目录和链接共用；读取失败时
+/// 目录为空。
 /// Windows 上本机的文件同样读进内存再打开：按路径打开时系统占用文件，预览期间 LaTeX、Typst
 /// 无法重新生成它。读不进内存（超过大小上限等）时仍按路径打开，打不开的原因由系统给出。
 fn open_document(
@@ -482,8 +483,8 @@ impl PdfPreview {
         }
     }
 
-    /// 采用设置中的默认缩放 `choice`，`last` 为上次使用的缩放（百分比）。`choice` 与上次采用的相同时
-    /// 保留用户调整过的倍数。
+    /// 采用设置中的默认缩放 `choice`，`last` 为上次使用的缩放（百分比）。`choice` 与上次采用的相同
+    /// 时保留用户调整过的倍数。
     fn adopt_zoom(&mut self, choice: PdfZoom, last: Option<f32>) {
         if self.zoom_default.replace(choice) == Some(choice) {
             return;

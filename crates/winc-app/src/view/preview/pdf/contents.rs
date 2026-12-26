@@ -28,7 +28,8 @@ const SEARCH_GAP: f32 = 6.0;
 const ARROW: f32 = 18.0;
 const LABEL: f32 = 30.0;
 
-/// 在左栏 `strip` 的顶部画切换按钮，显示目录且有书签时下面还有搜索框。只画 `visible` 以内的部分，返回栏顶的高度。
+/// 在左栏 `strip` 的顶部画切换按钮，显示目录且有书签时下面还有搜索框。只画 `visible` 以内的
+/// 部分，返回栏顶的高度。
 pub(super) fn draw_head(app: &mut App, frame: &mut Frame<'_>, strip: Rect, visible: Rect) -> f32 {
     let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;

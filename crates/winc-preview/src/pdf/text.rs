@@ -410,8 +410,8 @@ impl PageText {
         word.chars.start + after.count()
     }
 
-    /// 点 (`x`, `y`) 在一块末行的右侧，而最近的第 `nearest` 块是接在其后、位于点下方的一行（例如居中
-    /// 的标题，编号与标题可以各自成块）时，返回末行所在的块。
+    /// 点 (`x`, `y`) 在一块末行的右侧，而最近的第 `nearest` 块是接在其后、位于点下方的一行（例如
+    /// 居中的标题，编号与标题可以各自成块）时，返回末行所在的块。
     ///
     /// 两块之间还有更低的块时分属两栏，返回 `None`。
     fn short_line_before(&self, nearest: usize, x: f32, y: f32) -> Option<&(Area, Range<usize>)> {

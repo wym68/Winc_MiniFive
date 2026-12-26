@@ -678,15 +678,7 @@ impl State {
         state.commit_check_todo = root.get("commitCheckTodo").and_then(Json::as_bool) == Some(true);
         state.commit_reformat = root.get("commitReformat").and_then(Json::as_bool) == Some(true);
         state.commit_fix = root.get("commitFix").and_then(Json::as_bool) == Some(true);
-        state.pdf_thumbnails_hidden = root
-            .get("pdfThumbnailsHidden")
-            .and_then(Json::as_bool)
-            .unwrap_or(false);
-        state.pdf_strip_outline = root.get("pdfStripOutline").and_then(Json::as_bool) == Some(true);
-        state.pdf_strip_width = widths::read(root, "pdfStripWidth");
-        state.pdf_zoom = widths::read(root, "pdfZoom");
-        state.pdf_original_colors =
-            root.get("pdfOriginalColors").and_then(Json::as_bool) == Some(true);
+        state.read_pdf(root);
         state.markdown_toc_pinned =
             root.get("markdownTocPinned").and_then(Json::as_bool) == Some(true);
         state.markdown_toc_width = widths::read(root, "markdownTocWidth");
@@ -749,21 +741,7 @@ impl State {
             state.sessions.push(old);
         }
 
-        // 早先记在现场里的阅读位置排在后面：已有记录的文件以新的为准。
-        state.places = read_file_places(root.get("places"));
-        for (path, view) in earlier {
-            let known = state.places.iter().any(|(file, _)| *file == path);
-            if !known && state.places.len() < MAX_PLACES {
-                let view = Some(view);
-                state.places.push((
-                    path,
-                    FilePlace {
-                        view,
-                        ..FilePlace::default()
-                    },
-                ));
-            }
-        }
+        state.places = read_all_places(root.get("places"), earlier);
         state.read_recent_details(root);
         // 旧文件和手工修改过的文件里，颜色可能缺失、重复或越界；读入后统一理顺。
         state.assign_badges();
@@ -940,17 +918,7 @@ impl State {
         if self.commit_fix {
             fields.push(("commitFix", Json::Bool(true)));
         }
-        if self.pdf_thumbnails_hidden {
-            fields.push(("pdfThumbnailsHidden", Json::Bool(true)));
-        }
-        if self.pdf_strip_outline {
-            fields.push(("pdfStripOutline", Json::Bool(true)));
-        }
-        fields.extend(widths::json("pdfStripWidth", self.pdf_strip_width));
-        fields.extend(widths::json("pdfZoom", self.pdf_zoom));
-        if self.pdf_original_colors {
-            fields.push(("pdfOriginalColors", Json::Bool(true)));
-        }
+        self.pdf_fields(&mut fields);
         if self.markdown_toc_pinned {
             fields.push(("markdownTocPinned", Json::Bool(true)));
         }
@@ -1417,57 +1385,6 @@ fn vim_marks(
     marks
 }
 
-/// 返回写进 `state.json` 的窗口大小和位置，格式见 [`window_frame`]。
-fn window_json(frame: &WindowFrame) -> Json {
-    let mut window = vec![
-        ("width", Json::Number(frame.width)),
-        ("height", Json::Number(frame.height)),
-        ("scale", Json::Number(frame.scale)),
-        ("maximized", Json::Bool(frame.maximized)),
-    ];
-    if let Some((x, y)) = frame.position {
-        window.push(("x", Json::Number(x)));
-        window.push(("y", Json::Number(y)));
-    }
-    Json::object(window)
-}
-
-/// 读取上次关闭设置时停留的分类页与滚动位置；缺少页名或数值非法时忽略该项。
-fn settings_view(object: &BTreeMap<String, Json>) -> Option<SettingsView> {
-    let page = object
-        .get("page")
-        .and_then(Json::as_str)
-        .filter(|page| !page.is_empty())?
-        .to_owned();
-    let finite = |key| {
-        object
-            .get(key)
-            .and_then(Json::as_number)
-            .filter(|v| v.is_finite() && *v >= 0.0)
-            .map_or(0.0, |v| v as f32)
-    };
-    Some(SettingsView {
-        page,
-        scroll: finite("scroll"),
-        nav_scroll: finite("navScroll"),
-    })
-}
-
-fn settings_view_json(view: &SettingsView) -> Json {
-    let finite = |v: f32| {
-        if v.is_finite() && v > 0.0 {
-            f64::from(v)
-        } else {
-            0.0
-        }
-    };
-    Json::object(vec![
-        ("page", Json::String(view.page.clone())),
-        ("scroll", Json::Number(finite(view.scroll))),
-        ("navScroll", Json::Number(finite(view.nav_scroll))),
-    ])
-}
-
 /// 读取 `favoriteBranches`：每个仓库根目录对应一个字符串数组（`"local:<name>"` 或 `"remote:<name>"`）。
 fn favorite_branches(json: Option<&Json>) -> BTreeMap<PathBuf, Vec<(bool, String)>> {
     let Some(Json::Object(repos)) = json else {
@@ -1519,26 +1436,12 @@ fn preview_modes(json: Option<&Json>) -> BTreeMap<String, String> {
     }
 }
 
-fn window_frame(json: &std::collections::BTreeMap<String, Json>) -> Option<WindowFrame> {
-    let number = |key: &str| json.get(key).and_then(Json::as_number);
-    let (width, height, scale) = (number("width")?, number("height")?, number("scale")?);
-    (width > 0.0 && height > 0.0 && scale > 0.0).then_some(WindowFrame {
-        position: number("x").zip(number("y")),
-        width,
-        height,
-        scale,
-        maximized: json
-            .get("maximized")
-            .and_then(Json::as_bool)
-            .unwrap_or(false),
-    })
-}
-
 mod aux_layout;
 mod changelists;
 mod chosen;
 mod file_pages;
 mod panes;
+mod pdf;
 mod places;
 mod plugin_inputs;
 mod plugin_updates;
@@ -1551,6 +1454,7 @@ mod session;
 mod sizes;
 mod terminal;
 mod widths;
+mod window;
 pub mod writer;
 
 pub use aux_layout::{AuxKind, AuxPanel, AuxSearch, AuxSession};
@@ -1559,7 +1463,7 @@ pub use file_pages::PageTab;
 pub use panes::{PaneNode, SessionPane, SessionPanes};
 use panes::{panes_json, read_panes};
 pub use places::{FilePlace, LinkTrust, MAX_PLACES};
-use places::{read_file_places, write_file_places};
+use places::{read_all_places, write_file_places};
 pub use plugin_inputs::MAX_PLUGIN_INPUT_PROJECTS;
 pub use plugin_updates::PluginUpdate;
 pub use plugins::{ApprovalKey, PluginSource, RegistrySource, RegistryStatus};
@@ -1570,6 +1474,7 @@ use session::read_session;
 pub use sizes::PanelSizes;
 use terminal::terminal_groups_json;
 pub use terminal::{TerminalEditor, TerminalGroup};
+use window::{settings_view, settings_view_json, window_frame, window_json};
 
 #[cfg(test)]
 mod tests;

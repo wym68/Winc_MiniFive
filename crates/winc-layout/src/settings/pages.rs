@@ -29,7 +29,7 @@ pub enum SettingsPage {
     Files,
     /// Markdown：预览的版式、渲染和侧边辅助，写作辅助、粘贴图片和 LaTeX 程序。
     Markdown,
-    /// PDF：打开其中的网址前是否确认。
+    /// PDF：默认的缩放、复制时是否合并换行，以及打开其中的网址前是否确认。
     Pdf,
     /// 格式化：保存时的格式化和修复，以及各语言的工具命令。
     Format,

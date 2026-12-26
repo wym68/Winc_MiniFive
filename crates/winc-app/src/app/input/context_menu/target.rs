@@ -282,4 +282,44 @@ impl MenuTarget {
                 | Self::LogFile(..)
         )
     }
+
+    /// 菜单由设置中的一个选项弹出时，返回该选项。
+    pub(super) fn setting(&self) -> Option<Setting> {
+        match self {
+            Self::Locale => Some(Setting::Language),
+            Self::Whitespace => Some(Setting::RenderWhitespace),
+            Self::BracketGuides(setting) => Some(*setting),
+            Self::VimClipboard => Some(Setting::VimClipboard),
+            Self::VimKey(c) => Some(Setting::VimKey(*c)),
+            Self::OpenWorktree => Some(Setting::GitOpenWorktree),
+            Self::PdfZoom => Some(Setting::PdfZoom),
+            Self::PullMode => Some(Setting::GitPullMode),
+            Self::StartupView => Some(Setting::StartupView),
+            Self::AiProtocol => Some(Setting::AiProtocol),
+            Self::Proxy => Some(Setting::Proxy),
+            Self::LogPlacement => Some(Setting::GitLogPlacement),
+            Self::OpenFolderIn => Some(Setting::OpenFolderInNewWindow),
+            Self::DropFolder => Some(Setting::DropFolder),
+            Self::TreeSortOrder => Some(Setting::TreeSortOrder),
+            Self::SearchStyle => Some(Setting::FindInFiles),
+            Self::AutoSave => Some(Setting::AutoSave),
+            Self::CursorStyle(setting) => Some(*setting),
+            Self::PathSeparator(setting) => Some(*setting),
+            Self::SmoothCaret => Some(Setting::SmoothCaret),
+            Self::Zoom => Some(Setting::Zoom),
+            Self::BackgroundImage => Some(Setting::BackgroundImage),
+            Self::BackgroundFit => Some(Setting::BackgroundFit),
+            Self::TextWidth => Some(Setting::TextWidth),
+            Self::SplitPreviewPosition => Some(Setting::SplitPreviewPosition),
+            Self::OutlinePosition => Some(Setting::OutlinePosition),
+            Self::DefaultLanguage => Some(Setting::DefaultLanguage),
+            Self::TerminalPosition => Some(Setting::TerminalPosition),
+            Self::TerminalTabPosition => Some(Setting::TerminalTabPosition),
+            Self::OptionAsMeta => Some(Setting::TerminalOptionAsMeta),
+            Self::RightClick => Some(Setting::TerminalRightClick),
+            Self::TerminalTheme => Some(Setting::TerminalTheme),
+            Self::Font(setting) => Some(*setting),
+            _ => None,
+        }
+    }
 }

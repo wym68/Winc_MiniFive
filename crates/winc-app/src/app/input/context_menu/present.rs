@@ -1380,42 +1380,7 @@ impl App {
                 | MenuTarget::Tool(..)
         );
         // 设置中语言、字体等选项的菜单不窄于弹出它的控件。
-        let control = match target {
-            MenuTarget::Locale => Some(Setting::Language),
-            MenuTarget::Whitespace => Some(Setting::RenderWhitespace),
-            MenuTarget::BracketGuides(setting) => Some(setting),
-            MenuTarget::VimClipboard => Some(Setting::VimClipboard),
-            MenuTarget::VimKey(c) => Some(Setting::VimKey(c)),
-            MenuTarget::OpenWorktree => Some(Setting::GitOpenWorktree),
-            MenuTarget::PdfZoom => Some(Setting::PdfZoom),
-            MenuTarget::PullMode => Some(Setting::GitPullMode),
-            MenuTarget::StartupView => Some(Setting::StartupView),
-            MenuTarget::AiProtocol => Some(Setting::AiProtocol),
-            MenuTarget::Proxy => Some(Setting::Proxy),
-            MenuTarget::LogPlacement => Some(Setting::GitLogPlacement),
-            MenuTarget::OpenFolderIn => Some(Setting::OpenFolderInNewWindow),
-            MenuTarget::DropFolder => Some(Setting::DropFolder),
-            MenuTarget::TreeSortOrder => Some(Setting::TreeSortOrder),
-            MenuTarget::SearchStyle => Some(Setting::FindInFiles),
-            MenuTarget::AutoSave => Some(Setting::AutoSave),
-            MenuTarget::CursorStyle(setting) => Some(setting),
-            MenuTarget::PathSeparator(setting) => Some(setting),
-            MenuTarget::SmoothCaret => Some(Setting::SmoothCaret),
-            MenuTarget::Zoom => Some(Setting::Zoom),
-            MenuTarget::BackgroundImage => Some(Setting::BackgroundImage),
-            MenuTarget::BackgroundFit => Some(Setting::BackgroundFit),
-            MenuTarget::TextWidth => Some(Setting::TextWidth),
-            MenuTarget::SplitPreviewPosition => Some(Setting::SplitPreviewPosition),
-            MenuTarget::OutlinePosition => Some(Setting::OutlinePosition),
-            MenuTarget::DefaultLanguage => Some(Setting::DefaultLanguage),
-            MenuTarget::TerminalPosition => Some(Setting::TerminalPosition),
-            MenuTarget::TerminalTabPosition => Some(Setting::TerminalTabPosition),
-            MenuTarget::OptionAsMeta => Some(Setting::TerminalOptionAsMeta),
-            MenuTarget::RightClick => Some(Setting::TerminalRightClick),
-            MenuTarget::TerminalTheme => Some(Setting::TerminalTheme),
-            MenuTarget::Font(setting) => Some(setting),
-            _ => None,
-        };
+        let control = target.setting();
         let min_width = control
             .and_then(|setting| self.settings_layout().row(setting).map(|row| row.control.w))
             .unwrap_or(0.0);

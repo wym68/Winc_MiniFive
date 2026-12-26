@@ -234,6 +234,18 @@ fn parse_remote_head(text: &str) -> Option<String> {
     })
 }
 
+/// 使 `git` 需要用户输入时直接失败，不阻塞进程；需要时由 `Git::ask_through` 另行指定 askpass 程序。
+///
+/// 环境或 `core.askPass` 指定的 askpass 程序（例如桌面环境设置的 `SSH_ASKPASS`）同样不使用，否则会
+/// 弹出不属于本程序的窗口：换成总是失败的 `false`（不存在时同样失败）。
+pub(super) fn disable_prompts(command: &mut Command) {
+    command
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_ASKPASS", "false")
+        .env("SSH_ASKPASS", "false")
+        .env("SSH_ASKPASS_REQUIRE", "force");
+}
+
 /// 使 Git Credential Manager 需要登录时直接失败，不弹出登录窗口。已保存的凭据照常使用。
 ///
 /// 发行版中的 `git` 可以把 Windows 的程序用作凭据助手，它只收到 `WSLENV` 中列出的变量。

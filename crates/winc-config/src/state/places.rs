@@ -127,9 +127,9 @@ pub(super) fn read_views(value: Option<&Json>) -> Vec<(PathBuf, (usize, f32))> {
 }
 
 /// 读出各文件的位置（`places`）：每项有 `path`，以及 `caret`（`[行, 列]`）和 `top`（行）、
-/// `view`（见 [`read_view`]）、`opensLinks`（为 `true`）中的至少一样；读不出的部分当作没有，什么都没有的、路径重复的和
-/// 超出 [`MAX_PLACES`] 的记录跳过。
-pub(super) fn read_file_places(value: Option<&Json>) -> Vec<(PathBuf, FilePlace)> {
+/// `view`（见 [`read_view`]）、`opensLinks`（见 [`LinkTrust::read`]）中的至少一样；读不出的部分当作
+/// 没有，什么都没有的、路径重复的和超出 [`MAX_PLACES`] 的记录跳过。
+fn read_file_places(value: Option<&Json>) -> Vec<(PathBuf, FilePlace)> {
     let whole = |n: &Json| {
         let n = n.as_number().filter(|n| *n >= 0.0 && n.fract() == 0.0)?;
         Some(n as usize)
@@ -155,6 +155,26 @@ pub(super) fn read_file_places(value: Option<&Json>) -> Vec<(PathBuf, FilePlace)
         let known = places.iter().any(|(file, _)| file.as_os_str() == path);
         if !path.is_empty() && !place.is_empty() && !known && places.len() < MAX_PLACES {
             places.push((PathBuf::from(path), place));
+        }
+    }
+    places
+}
+
+/// 读出各文件的位置（`places`），早先记在现场里的阅读位置 `earlier` 排在后面：已有记录的文件以新的
+/// 为准。
+pub(super) fn read_all_places(
+    value: Option<&Json>,
+    earlier: Vec<(PathBuf, (usize, f32))>,
+) -> Vec<(PathBuf, FilePlace)> {
+    let mut places = read_file_places(value);
+    for (path, view) in earlier {
+        let known = places.iter().any(|(file, _)| *file == path);
+        if !known && places.len() < MAX_PLACES {
+            let place = FilePlace {
+                view: Some(view),
+                ..FilePlace::default()
+            };
+            places.push((path, place));
         }
     }
     places

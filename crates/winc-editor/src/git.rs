@@ -1331,13 +1331,6 @@ impl Git {
             // 不获取可选的锁（例如刷新索引）：后台运行的 `git` 不能和用户在同一仓库里运行的
             // `git` 抢同一把锁。
             .env("GIT_OPTIONAL_LOCKS", "0")
-            // 禁用终端提示：没有 askpass 程序（见 `Git::ask_through`）时直接失败，不阻塞进程。
-            .env("GIT_TERMINAL_PROMPT", "0")
-            // 环境或 `core.askPass` 指定的 askpass 程序（例如桌面环境设置的 `SSH_ASKPASS`）同样
-            // 不使用，否则会弹出不属于本程序的窗口：换成总是失败的 `false`（不存在时同样失败）。
-            .env("GIT_ASKPASS", "false")
-            .env("SSH_ASKPASS", "false")
-            .env("SSH_ASKPASS_REQUIRE", "force")
             // 不打开编辑器：`rebase --continue` 等操作会打开它修改提交信息，这里沿用原来的信息。
             .env("GIT_EDITOR", ":")
             // 待办列表也不打开编辑器（`sequence.editor` 优先于 `GIT_EDITOR`）：`pull.rebase` 设为
@@ -1346,6 +1339,7 @@ impl Git {
             // 不验证签名：验证需要运行 `gpg.program`，仓库配置不可信时它可以是任意命令；验证结果
             // 还会混入 `log`、`show`、`stash list` 的输出，破坏解析。
             .args(["-c", "log.showSignature=false"]);
+        remote::disable_prompts(&mut command);
         // 配置不可信：fsmonitor 和仓库里定义的过滤器都不运行；必需的过滤器被清空命令后 `git` 会
         // 报错，不会把没经过过滤的内容当成结果。会改仓库的操作在此之前已经被拒绝，剩下的只读命令
         // 还会运行 `diff.*.textconv`，`blame`、`diff` 总是带 `--no-textconv`。
