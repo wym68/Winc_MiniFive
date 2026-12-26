@@ -4,9 +4,9 @@
 //! 远程是同一台机器上的裸仓库；依赖本机 `git`，找不到时跳过。
 
 use super::super::tests::fixtures::{
-    Template, append_config, copy_template, fixture_command, init_repo,
+    Template, append_config, copy_template, fixture_command, init_repo, set_identity,
 };
-use super::super::tests::real_git;
+use super::super::tests::{git_with_shell, real_git};
 use super::*;
 
 /// 在 `dir` 中运行 `git args`，失败时 panic。
@@ -283,10 +283,20 @@ fn a_differently_named_upstream_is_pushed_to_explicitly() {
         assert_eq!(found.is_some(), expected, "{extra:?}");
     }
 
-    let Some(git) = real_git() else {
+    let (work, remote) = cloned("push-renamed");
+    set_identity(&work, "t", "t@t");
+    // 推送的目标取决于 `push.default` 等设置：不读本机的全局和系统配置。
+    let mut vars: Vec<_> = std::env::vars_os()
+        .filter(|(name, _)| name != "GIT_CONFIG_GLOBAL" && name != "GIT_CONFIG_NOSYSTEM")
+        .collect();
+    vars.push(("GIT_CONFIG_NOSYSTEM".into(), "1".into()));
+    vars.push((
+        "GIT_CONFIG_GLOBAL".into(),
+        work.with_file_name("none").into(),
+    ));
+    let Some(git) = git_with_shell(crate::tools::shell::Shell::with_vars(vars)) else {
         return;
     };
-    let (work, remote) = cloned("push-renamed");
     sh(
         &work,
         &["switch", "-q", "-c", "pr/1", "--track", "origin/main"],
