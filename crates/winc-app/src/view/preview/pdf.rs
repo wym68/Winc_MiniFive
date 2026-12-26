@@ -5,7 +5,10 @@
 //! 渲染失败的页在页面中央显示原因。缩放或文件改变后，新的位图渲染完成之前先把旧位图缩放显示。左侧
 //! 是显示缩略图或目录的左栏（见 [`contents`]），右下角是自动隐藏的工具栏。
 
+use std::sync::Arc;
+
 use cpui_render::{Font, Frame, Rect};
+use winc_preview::image::Pixels;
 
 use crate::app::preview::pdf::{At, ContentsTarget, GAP, PdfTool, ZOOM_RANGE, bitmap_size};
 use crate::app::{App, Focus, Hover};
@@ -113,25 +116,27 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
         frame.rect_clipped(page.inset(-1.0, -1.0), 0.0, border, body);
         frame.rect_clipped(page, 0.0, bg, body);
         let pdf = &app.preview.pdf;
-        match (pdf.rendered.get(&i)).or_else(|| pdf.previous.get(&(i, false))) {
+        let bitmap = (pdf.rendered.get(&i)).or_else(|| pdf.previous.get(&(i, false)));
+        let failure = pdf.failed.get(&(i, w)).filter(|_| bitmap.is_none());
+        // 缩略图栏已有这一页：渲染完成前先放大显示，不显示空白底。
+        let thumb = pdf.thumbs.get(&i).filter(|_| failure.is_none());
+        let bitmap = bitmap.or(thumb).cloned();
+        match &bitmap {
             Some(pixels) if (pixels.width, pixels.height) == (dw, dh) => {
                 frame.pixels((page.x, page.y), dw, dh, &pixels.rgba, body);
             }
             Some(pixels) => {
                 frame.pixels_scaled(page, pixels.width, pixels.height, &pixels.rgba, body);
             }
-            None => {
-                if let Some(reason) = app.preview.pdf.failed.get(&(i, w)) {
-                    draw_failure(app, frame, page.intersect(body), reason, dark_pages);
-                } else if let Some(thumb) = app.preview.pdf.thumbs.get(&i) {
-                    // 缩略图栏已有这一页：渲染完成前先放大显示，不显示空白底。
-                    frame.pixels_scaled(page, thumb.width, thumb.height, &thumb.rgba, body);
-                }
-            }
+            None => {}
+        }
+        if let Some(reason) = failure {
+            draw_failure(app, frame, page.intersect(body), reason, dark_pages);
         }
         let shown = Shown {
             index: i,
             page,
+            bitmap,
             dark: dark_pages,
         };
         draw_marks(app, frame, &shown, body);
@@ -188,6 +193,8 @@ const LIGHT_PAGE_ALPHA: f32 = 0.45;
 struct Shown {
     index: usize,
     page: Rect,
+    /// 画出的位图，大小可以与显示的不同；没有位图时为 `None`。
+    bitmap: Option<Arc<Pixels>>,
     /// 页面是否重着色为深色。
     dark: bool,
 }
@@ -222,7 +229,7 @@ fn draw_marks(app: &mut App, frame: &mut Frame<'_>, shown: &Shown, body: Rect) {
 
 /// 在 `shown` 一页上给文字范围 `range` 铺底色 `color`。
 ///
-/// 位图已按显示的大小渲染时，取出这一块与底色混合后重画，文字不变淡；缩放过渡等期间直接盖上底色。
+/// 取出位图在这一块显示的像素，与底色混合后重画，文字不变淡；还没有位图时直接盖上底色。
 fn draw_range(
     app: &App,
     frame: &mut Frame<'_>,
@@ -233,9 +240,7 @@ fn draw_range(
 ) {
     let (page, scale) = (shown.page, frame.scale());
     let px = |v: f32| (v * scale).round().max(0.0) as usize;
-    let size = (px(page.w) as u32, px(page.h) as u32);
-    let pixels = (app.preview.pdf.rendered.get(&shown.index))
-        .filter(|pixels| (pixels.width, pixels.height) == size);
+    let size = (px(page.w), px(page.h));
     for area in app.preview.pdf.text.areas(range, shown.index) {
         let rect = Rect::new(
             page.x + area.left * page.w,
@@ -247,20 +252,26 @@ fn draw_range(
         if seen.w <= 0.0 || seen.h <= 0.0 {
             continue;
         }
-        let Some(pixels) = pixels else {
+        let Some(pixels) = &shown.bitmap else {
             frame.rect_clipped(rect, 0.0, color, clip);
             continue;
         };
         let (x0, y0) = (px(seen.x - page.x), px(seen.y - page.y));
-        let x1 = px(seen.right() - page.x).min(size.0 as usize);
-        let y1 = px(seen.bottom() - page.y).min(size.1 as usize);
+        let x1 = px(seen.right() - page.x).min(size.0);
+        let y1 = px(seen.bottom() - page.y).min(size.1);
         if x0 >= x1 || y0 >= y1 {
             continue;
         }
         let mut part = Vec::with_capacity((x1 - x0) * (y1 - y0) * 4);
+        // 与 `Frame::pixels_scaled` 相同的最近邻取样，重画的像素与周围对齐；大小相同时逐个对应。
+        let (width, height) = (pixels.width as usize, pixels.height as usize);
+        let step = ((width as u64) << 32).div_ceil(size.0 as u64);
         for y in y0..y1 {
-            let row = y * size.0 as usize;
-            part.extend_from_slice(&pixels.rgba[(row + x0) * 4..(row + x1) * 4]);
+            let row = (y * height / size.1).min(height - 1) * width;
+            for x in x0..x1 {
+                let at = (row + ((x as u64 * step) >> 32).min(width as u64 - 1) as usize) * 4;
+                part.extend_from_slice(&pixels.rgba[at..at + 4]);
+            }
         }
         highlight(&mut part, color, shown.dark);
         let at = (page.x + x0 as f32 / scale, page.y + y0 as f32 / scale);

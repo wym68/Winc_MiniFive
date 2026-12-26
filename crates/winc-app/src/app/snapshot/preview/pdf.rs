@@ -301,6 +301,55 @@ fn text_dragged_over_in_a_pdf_is_copied() {
     assert_eq!(app.preview.pdf.text.selection, None);
 }
 
+/// 位图与显示的大小不同时（过大的页面、缩放过渡中的旧位图、只有缩略图），选区的底色仍然透出文字。
+#[test]
+fn selected_text_shows_through_on_scaled_pages() {
+    let mut app = contents_app("pdf-select-scaled");
+    fill_text(&mut app, &[&["abcdefgh"], &[], &[], &[]]);
+    // 黑白相间的竖条，每条一个像素宽，放大后每条宽几个像素。大小与左栏请求的缩略图相同，否则作为
+    // 缩略图时会被移除。
+    let (width, height) = (192, 256);
+    let stripes = (0..width * height).flat_map(|i| {
+        let v = if i % width % 2 == 0 { 0 } else { 255 };
+        [v, v, v, 255]
+    });
+    let stripes = std::sync::Arc::new(winc_preview::image::Pixels {
+        width,
+        height,
+        rgba: stripes.collect(),
+    });
+    let line = |app: &App| {
+        let ((from, y), (to, _)) = (on_page(app, 0, 110.0, 110.0), on_page(app, 0, 490.0, 110.0));
+        let image = app.frame.renderer.as_ref().unwrap().snapshot().unwrap();
+        let px = |v: f32| (v * SCALE) as usize;
+        let row = px(y) * image.width as usize;
+        image.pixels[row + px(from)..row + px(to)].to_vec()
+    };
+    for kind in ["rendered", "previous", "thumb"] {
+        let pdf = &mut app.preview.pdf;
+        pdf.rendered.clear();
+        pdf.previous.clear();
+        pdf.thumbs.clear();
+        match kind {
+            "rendered" => _ = pdf.rendered.insert(0, stripes.clone()),
+            "previous" => _ = pdf.previous.insert((0, false), stripes.clone()),
+            _ => _ = pdf.thumbs.insert(0, stripes.clone()),
+        }
+        pdf.text.selection = None;
+        app.state.pdf_strip_outline = kind != "thumb";
+        paint(&mut app);
+        let before = line(&app);
+        app.preview.pdf.text.selection = Some(((0, 0), (0, 8)));
+        paint(&mut app);
+        let after = line(&app);
+        let black = |line: &[u32]| line.iter().map(|p| p & 0xff_ffff == 0).collect::<Vec<_>>();
+        assert!(black(&before).contains(&true), "{kind}");
+        assert_eq!(black(&before), black(&after), "{kind}");
+        let white = after.iter().filter(|&&p| p & 0xff_ffff == 0xff_ffff);
+        assert_eq!(white.count(), 0, "{kind}");
+    }
+}
+
 /// 查找从当前页开始，到末尾后从头继续；匹配可以跨行，跳到的匹配成为选区并滚动到可见。文件重新
 /// 打开后迟到的结果不再生效。
 #[test]
