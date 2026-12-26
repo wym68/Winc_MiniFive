@@ -130,7 +130,12 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                 }
             }
         }
-        draw_selection(app, frame, i, page, body);
+        let shown = Shown {
+            index: i,
+            page,
+            dark: dark_pages,
+        };
+        draw_marks(app, frame, &shown, body);
     }
     wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
     let wanted: Vec<(usize, u32, u32)> = wanted.into_iter().map(|(_, page)| page).collect();
@@ -177,47 +182,111 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     crate::view::draw_scrollbar(app, frame, bar, owner, area, scroll, height);
 }
 
-/// 选区底色的不透明度：底色画在页面的位图之上，需要透出文字。
-const SELECTION_ALPHA: f32 = 0.45;
+/// 深色主题下页面保持白底时选区底色的不透明度：深色的底色会盖过黑字。
+const LIGHT_PAGE_ALPHA: f32 = 0.45;
 
-/// 在第 `index` 页（窗口坐标 `page`）上画选区的底色，并请求这一页的文字。
-fn draw_selection(app: &mut App, frame: &mut Frame<'_>, index: usize, page: Rect, body: Rect) {
-    app.preview.pdf.text.request(index);
-    let Some(range) = app.preview.pdf.text.range() else {
-        return;
-    };
-    let focused = app.window.focused && app.focus == Focus::Editor && app.pdf_find_subject();
-    let color = match focused {
-        true => app.palette.selection,
-        false => app.palette.selection_inactive,
-    };
-    draw_range(
-        app,
-        frame,
-        range,
-        (index, page),
-        color.alpha(SELECTION_ALPHA),
-        body,
-    );
+/// 一页在窗口中的位置和画法，用来在它的文字上铺底色。
+struct Shown {
+    index: usize,
+    page: Rect,
+    /// 页面是否重着色为深色。
+    dark: bool,
 }
 
-/// 在第 `index` 页（窗口坐标 `page`）上给文字范围 `range` 铺底色 `color`。
+/// 请求 `shown` 一页的文字，并给选区和查找到的匹配铺底色。
+fn draw_marks(app: &mut App, frame: &mut Frame<'_>, shown: &Shown, body: Rect) {
+    app.preview.pdf.text.request(shown.index);
+    let (p, pdf) = (&*app.palette, &app.preview.pdf);
+    if let Some(range) = pdf.text.range() {
+        let focused = app.window.focused && app.focus == Focus::Editor && app.pdf_find_subject();
+        let color = match focused {
+            true => p.selection,
+            false => p.selection_inactive,
+        };
+        let color = match p.dark == shown.dark {
+            true => color,
+            false => color.alpha(LIGHT_PAGE_ALPHA),
+        };
+        draw_range(app, frame, range, shown, color, body);
+    }
+    if app.pdf_find_active() {
+        for (from, to, current) in pdf.search.on_page(shown.index) {
+            let color = match current {
+                true => p.search_current,
+                false => p.search_match,
+            };
+            let range = ((shown.index, from), (shown.index, to));
+            draw_range(app, frame, range, shown, color, body);
+        }
+    }
+}
+
+/// 在 `shown` 一页上给文字范围 `range` 铺底色 `color`。
+///
+/// 位图已按显示的大小渲染时，取出这一块与底色混合后重画，文字不变淡；缩放过渡等期间直接盖上底色。
 fn draw_range(
     app: &App,
     frame: &mut Frame<'_>,
     range: (At, At),
-    (index, page): (usize, Rect),
+    shown: &Shown,
     color: cpui_render::Color,
     clip: Rect,
 ) {
-    for area in app.preview.pdf.text.areas(range, index) {
+    let (page, scale) = (shown.page, frame.scale());
+    let px = |v: f32| (v * scale).round().max(0.0) as usize;
+    let size = (px(page.w) as u32, px(page.h) as u32);
+    let pixels = (app.preview.pdf.rendered.get(&shown.index))
+        .filter(|pixels| (pixels.width, pixels.height) == size);
+    for area in app.preview.pdf.text.areas(range, shown.index) {
         let rect = Rect::new(
             page.x + area.left * page.w,
             page.y + area.top * page.h,
             (area.right - area.left) * page.w,
             (area.bottom - area.top) * page.h,
         );
-        frame.rect_clipped(rect, 0.0, color, clip);
+        let seen = rect.intersect(page).intersect(clip);
+        if seen.w <= 0.0 || seen.h <= 0.0 {
+            continue;
+        }
+        let Some(pixels) = pixels else {
+            frame.rect_clipped(rect, 0.0, color, clip);
+            continue;
+        };
+        let (x0, y0) = (px(seen.x - page.x), px(seen.y - page.y));
+        let x1 = px(seen.right() - page.x).min(size.0 as usize);
+        let y1 = px(seen.bottom() - page.y).min(size.1 as usize);
+        if x0 >= x1 || y0 >= y1 {
+            continue;
+        }
+        let mut part = Vec::with_capacity((x1 - x0) * (y1 - y0) * 4);
+        for y in y0..y1 {
+            let row = y * size.0 as usize;
+            part.extend_from_slice(&pixels.rgba[(row + x0) * 4..(row + x1) * 4]);
+        }
+        highlight(&mut part, color, shown.dark);
+        let at = (page.x + x0 as f32 / scale, page.y + y0 as f32 / scale);
+        let (w, h) = ((x1 - x0) as u32, (y1 - y0) as u32);
+        frame.pixels(at, w, h, &part, clip);
+    }
+}
+
+/// 把底色 `color` 混合进 RGBA 位图 `rgba`：浅色页面上只使亮处变暗（正片叠底），深色页面上只使暗处
+/// 变亮（滤色），文字保持原来的颜色。
+fn highlight(rgba: &mut [u8], color: cpui_render::Color, dark: bool) {
+    let channel = |v: f32| {
+        let (v, a) = (v.clamp(0.0, 1.0), color.a.clamp(0.0, 1.0));
+        let v = if dark { 1.0 - v * a } else { 1.0 - a + v * a };
+        (v * 255.0).round() as u32
+    };
+    let keep = [channel(color.r), channel(color.g), channel(color.b)];
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        for (value, keep) in pixel.iter_mut().zip(keep) {
+            let old = u32::from(*value);
+            *value = match dark {
+                true => 255 - (255 - old) * keep / 255,
+                false => old * keep / 255,
+            } as u8;
+        }
     }
 }
 

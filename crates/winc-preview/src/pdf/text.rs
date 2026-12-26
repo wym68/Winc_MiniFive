@@ -294,6 +294,25 @@ impl PageText {
         &self.text
     }
 
+    /// 查找用的文字：块内的换行换成空格，跨行的匹配因此能够找到。各字符的偏移与 [`PageText::text`]
+    /// 相同。
+    pub fn search_text(&self) -> String {
+        let ends: Vec<usize> = (self.blocks.iter())
+            .map(|(_, lines)| self.line_chars(&self.lines[lines.end - 1]).end)
+            .collect();
+        let mut ends = ends.into_iter().peekable();
+        let chars = self.text.chars().enumerate().map(|(i, c)| {
+            // 块末的换行保留。
+            while ends.next_if(|&end| end < i).is_some() {}
+            if c == '\n' && ends.peek() != Some(&i) {
+                ' '
+            } else {
+                c
+            }
+        });
+        chars.collect()
+    }
+
     /// 字符数。
     pub fn len(&self) -> usize {
         self.len

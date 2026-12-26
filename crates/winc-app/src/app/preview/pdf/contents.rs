@@ -315,6 +315,7 @@ impl PdfPreview {
     pub(crate) fn fill_for_test(&mut self, pages: Vec<super::PageSize>, outline: &[OutlineItem]) {
         self.requests = None;
         self.generation += 1;
+        self.reopening = false;
         self.pages = Some(Ok(pages.into()));
         self.outline = Some(outline.into());
         self.contents.set_items(outline);

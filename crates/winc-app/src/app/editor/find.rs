@@ -32,8 +32,8 @@ impl App {
         // 差异中查找该侧的文字，不为此打开右侧的文件（见 `update_diff_find`）。只读的差异快照
         // 不能替换，按只查找打开。
         let snapshot = self.diff_active() || self.combined_active();
-        // 表格预览中查找单元格的文字；表格只读，不能替换。
-        let table = self.table_find_subject();
+        // 表格预览中查找单元格的文字，PDF 预览中查找页面的文字；两者只读，不能替换。
+        let table = self.table_find_subject() || self.pdf_find_subject();
         let replace = replace && self.can_replace();
         let preview = self.markdown_focused() || self.document_findable();
         if !snapshot && !preview && !table && !self.editor.active().is_some_and(|d| d.edits_text())
@@ -74,6 +74,18 @@ impl App {
         self.reset_blink();
     }
 
+    /// 查找的对象换成只读的表格或 PDF 时，丢弃文本查找中等待的跳转，收起替换行。
+    pub(in crate::app) fn close_replace_row(&mut self) {
+        self.bars.find.pending_jump = None;
+        if self.bars.find.replace_open {
+            self.bars.find.replace_open = false;
+            if self.focus == Focus::Replace {
+                self.set_focus(Focus::Search);
+            }
+            self.relayout();
+        }
+    }
+
     /// 返回在文件中查找（侧栏或对话框）时预填的内容：焦点在编辑区或它的查找条上时同
     /// [`Self::search_seed`]；焦点在文件树、终端等别处时为 `None`，编辑区里的光标与这次查找
     /// 无关，查询沿用上一次的。
@@ -91,6 +103,9 @@ impl App {
     pub(in crate::app) fn search_seed(&self) -> Option<String> {
         if self.table_find_subject() {
             return self.table_search_seed();
+        }
+        if self.pdf_find_subject() {
+            return self.pdf_search_seed();
         }
         if self.markdown_focused() {
             let text = self.markdown_selected_text()?;
@@ -163,7 +178,9 @@ impl App {
 
     /// 当前查找的命中总数：表格预览中查找单元格，其余情况查找文本。
     pub(crate) fn find_total_matches(&self) -> usize {
-        if self.table_find_active() {
+        if let Some((total, ..)) = self.pdf_find_count() {
+            total
+        } else if self.table_find_active() {
             self.preview.table_search.total()
         } else {
             self.bars.search.total_matches()
@@ -272,6 +289,7 @@ impl App {
         self.bars.search.set_include_empty_matches(!vim_highlights);
         self.bars.find.pending_jump = None;
         self.preview.table_search.clear();
+        self.preview.pdf.search = Default::default();
         self.ime.field_preedit.clear();
         self.set_focus(Focus::Editor);
         self.relayout();
@@ -292,6 +310,7 @@ impl App {
             || self.markdown_focused()
             || self.markdown_live()
             || self.table_find_active()
+            || self.pdf_find_active()
             || self.searches_page()
         {
             return;
@@ -523,6 +542,10 @@ impl App {
             self.table_find_step(false);
             return;
         }
+        if self.pdf_find_subject() {
+            self.pdf_search_changed();
+            return;
+        }
         if self.markdown_focused() {
             if self.markdown_find_doc().is_some()
                 && let Some(doc) = &self.preview.markdown.find_doc
@@ -666,6 +689,10 @@ impl App {
         }
         if self.table_find_subject() {
             self.table_find_step(backwards);
+            return;
+        }
+        if self.pdf_find_subject() {
+            self.pdf_find_step(backwards);
             return;
         }
         if let Some((_, selection)) = self.update_diff_find() {

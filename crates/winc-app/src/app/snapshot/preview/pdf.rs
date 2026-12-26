@@ -33,6 +33,12 @@ fn a_previewed_pdf_can_be_rewritten_by_other_programs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 测试中每一页的大小。
+const SIZE_OF_PAGE: PageSize = PageSize {
+    width: 600.0,
+    height: 800.0,
+};
+
 /// 打开一份有四页和两级目录的 PDF，左栏显示目录。页面大小和目录直接填入，不依赖渲染器。
 fn contents_app(name: &str) -> App {
     let path = sample_folder(name).join("book.pdf");
@@ -40,10 +46,6 @@ fn contents_app(name: &str) -> App {
     let mut app = app_with(&path, false);
     paint(&mut app);
     app.advance_pdf();
-    let page = PageSize {
-        width: 600.0,
-        height: 800.0,
-    };
     let item = |title: &str, level, page| OutlineItem {
         title: title.to_owned(),
         level,
@@ -56,7 +58,7 @@ fn contents_app(name: &str) -> App {
         item("Data", 1, 2),
         item("Results", 0, 3),
     ];
-    (app.preview.pdf).fill_for_test(vec![page; 4], &outline);
+    (app.preview.pdf).fill_for_test(vec![SIZE_OF_PAGE; 4], &outline);
     paint(&mut app);
     click_contents(&mut app, ContentsTarget::Outline);
     app
@@ -180,12 +182,8 @@ fn text_page(lines: &[&str]) -> String {
 
 /// 给 `app` 中的 PDF 填入各页的文字。
 fn fill_text(app: &mut App, pages: &[&[&str]]) {
-    let size = PageSize {
-        width: 600.0,
-        height: 800.0,
-    };
     let output: String = pages.iter().map(|lines| text_page(lines)).collect();
-    let texts = PageText::parse(&output, &vec![size; pages.len()]).unwrap();
+    let texts = PageText::parse(&output, &vec![SIZE_OF_PAGE; pages.len()]).unwrap();
     app.preview.pdf.fill_text_for_test(texts);
 }
 
@@ -239,4 +237,49 @@ fn text_dragged_over_in_a_pdf_is_copied() {
     app.editor.document_mut(id).unwrap().revision += 1;
     app.advance_pdf();
     assert_eq!(app.preview.pdf.text.selection, None);
+}
+
+/// 查找从当前页开始，到末尾后从头继续；匹配可以跨行，跳到的匹配成为选区并滚动到可见。文件重新
+/// 打开后迟到的结果不再生效。
+#[test]
+fn the_find_bar_searches_the_pages_of_a_pdf() {
+    let mut app = contents_app("pdf-find");
+    let pages: [&[&str]; 4] = [&["a needle"], &["none"], &["one needle", "two needle"], &[]];
+    fill_text(&mut app, &pages);
+    click_contents(&mut app, ContentsTarget::Row(1));
+    assert_eq!(app.preview.pdf.page, Some((1, 4)));
+
+    let blank = on_page(&app, 1, 550.0, 400.0);
+    click(&mut app, blank);
+    assert!(app.run_action(Action::Find));
+    app.edit_field(|f| {
+        f.set_text("needle");
+        true
+    });
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        paint(&mut app);
+        let (from, _) = app.preview.pdf.text.range().unwrap();
+        seen.push((from.0, app.pdf_find_count().unwrap().1.unwrap()));
+        assert_eq!(app.preview.pdf.page.unwrap().0, from.0);
+        app.find_next(false);
+    }
+    assert_eq!(seen, [(2, 1), (2, 2), (0, 0), (2, 1)]);
+    app.find_next(true);
+    app.find_next(true);
+    assert_eq!(app.preview.pdf.text.range().unwrap().0, (0, 2));
+    assert_eq!(
+        app.pdf_find_count(),
+        Some((3, Some(0), false, false, false))
+    );
+    assert!(!app.can_replace());
+
+    // 重新打开后原来的匹配不再列出，等新的文字读出。
+    let id = app.editor.active().unwrap().id;
+    app.editor.document_mut(id).unwrap().revision += 1;
+    app.advance_pdf();
+    app.preview.pdf.fill_for_test(vec![SIZE_OF_PAGE; 4], &[]);
+    fill_text(&mut app, &[&[], &["a needle"], &[], &[]]);
+    app.advance_search();
+    assert_eq!(app.pdf_find_count().unwrap().0, 1);
 }

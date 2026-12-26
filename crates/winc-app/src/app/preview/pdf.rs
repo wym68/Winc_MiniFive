@@ -23,10 +23,12 @@ use crate::app::animation::{Clock, PDF_MOTION};
 use crate::app::{App, UserEvent};
 
 mod contents;
+mod search;
 mod text;
 mod tools;
 
 pub use contents::{Contents, ContentsTarget};
+pub(crate) use search::PdfSearch;
 pub(crate) use text::{At, Text};
 
 /// 方向键每次滚动的距离（逻辑像素）：约为正文三行的高度。
@@ -339,6 +341,8 @@ pub(crate) struct PdfPreview {
     pub contents: Contents,
     /// 各页的文字和选区。
     pub(crate) text: Text,
+    /// 查找条在各页文字中的查找。
+    pub(crate) search: PdfSearch,
     /// 上一帧正文左侧为左栏留出的宽度（逻辑像素），见 [`PdfPreview::reserve_strip`]。
     strip_reserved: f32,
     /// 右下角工具栏的显示状态。
@@ -391,6 +395,7 @@ impl Default for PdfPreview {
             current: 0,
             contents: Contents::default(),
             text: Text::default(),
+            search: PdfSearch::default(),
             strip_reserved: 0.0,
             tools: tools::Tools::default(),
             synced: None,
@@ -484,6 +489,7 @@ impl PdfPreview {
         self.current = 0;
         self.contents = Contents::default();
         self.text = Text::default();
+        self.search = PdfSearch::default();
         self.tools = tools::Tools::default();
     }
 

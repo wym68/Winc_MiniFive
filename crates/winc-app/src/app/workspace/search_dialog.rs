@@ -459,7 +459,7 @@ impl App {
 
     /// 返回当前激活的、支持单文件全文搜索的文本文档（排除终端、差异、表格与非文本文档）。
     pub(crate) fn active_searchable_document(&self) -> Option<&winc_editor::Document> {
-        if self.combined_active() || self.table_find_active() {
+        if self.combined_active() || self.table_find_active() || self.pdf_find_active() {
             return None;
         }
         self.editor

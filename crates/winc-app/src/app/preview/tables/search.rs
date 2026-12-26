@@ -345,16 +345,7 @@ impl App {
 
     /// 每帧绘制之前推进表格查找，并执行扫描期间等待的跳转。
     pub(crate) fn advance_table_search(&mut self) {
-        // 文本查找中的等待跳转属于之前的文档，换到表格后丢弃。
-        self.bars.find.pending_jump = None;
-        // 表格只读：从文本标签切换过来时收起替换行。
-        if self.bars.find.replace_open {
-            self.bars.find.replace_open = false;
-            if self.focus == crate::app::Focus::Replace {
-                self.set_focus(crate::app::Focus::Search);
-            }
-            self.relayout();
-        }
+        self.close_replace_row();
         let active_doc = self.editor.active().map(|doc| doc.id);
         let doc_changed = self.preview.table_search.key.as_ref().map(|k| k.doc) != active_doc;
         self.update_table_search(winc_editor::SEARCH_SLICE);

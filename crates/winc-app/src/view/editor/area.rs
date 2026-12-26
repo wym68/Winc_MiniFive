@@ -169,6 +169,7 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
         // 不属于查找结果，不标注，也不计入窗口应覆盖的范围（见 `Search::matches_in`）。
         let show_matches = (layout.search.h > 0.0 || app.vim_highlights())
             && !app.markdown_focused()
+            && !app.pdf_find_active()
             && app.bars.search.document() == Some(doc.id);
 
         // 组字只改变这一帧的显示。提交时仍由编辑命令替换原选区，取消时无需恢复文档。

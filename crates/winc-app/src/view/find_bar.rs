@@ -86,7 +86,7 @@ fn match_count(app: &App) -> (String, Color) {
     let search = &app.bars.search;
     let query = &search.query;
     let (matches, current, searching, incomplete, invalid) =
-        app.document_count().unwrap_or_else(|| {
+        (app.pdf_find_count().or_else(|| app.document_count())).unwrap_or_else(|| {
             (
                 search.total_matches(),
                 search.current,
@@ -290,6 +290,7 @@ fn draw_search_bar(
         && !app.markdown_focused()
         && !app.markdown_live()
         && !app.table_find_active()
+        && !app.pdf_find_active()
         && !app.searches_page();
     draw_toggle(
         frame,

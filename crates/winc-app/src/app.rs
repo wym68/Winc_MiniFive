@@ -1390,6 +1390,10 @@ impl App {
             self.advance_table_search();
             return;
         }
+        if self.pdf_find_due() {
+            self.advance_pdf_search();
+            return;
+        }
         // 焦点在预览上时查找预览的文字。
         let preview = searching && self.markdown_focused() && self.markdown_find_doc().is_some();
         let doc = if preview {
