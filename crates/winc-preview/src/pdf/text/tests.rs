@@ -127,3 +127,21 @@ fn a_point_far_beside_a_short_line_skips_the_heading_below() {
     ];
     assert_eq!(offset(&columns, 90.0, 130.0), "a\nb\nc\nd\ne");
 }
+
+/// 外框读不出的词和行只跳过自己，同一批中其余的文字照常读出；页数不符时整批失败。
+#[test]
+fn text_without_a_readable_box_is_skipped() {
+    let page = |lines: &str| format!("<page>\n<block>\n{lines}</block>\n</page>\n");
+    let good = line(0.0, 0.0, &[(40.0, "good"), (40.0, "word")]);
+    let bad_word = good.replacen("<word xMin=\"0\"", "<word xMin=\"nan\"", 1);
+    let bad_line = line(0.0, 20.0, &[(40.0, "lost")]).replacen("xMax", "xNone", 1);
+    let output = [page(&format!("{bad_word}{bad_line}")), page(&good)].concat();
+    let sizes = [PageSize {
+        width: 100.0,
+        height: 200.0,
+    }; 2];
+    let pages = PageText::parse(&output, &sizes).unwrap();
+    let texts: Vec<&str> = pages.iter().map(PageText::text).collect();
+    assert_eq!(texts, ["word", "good word"]);
+    assert!(PageText::parse(&output, &sizes[..1]).is_none());
+}

@@ -32,6 +32,8 @@ struct Word {
     area: Area,
     /// 在页中的字符范围。
     chars: Range<usize>,
+    /// 在页的文字中的字节范围：选区每帧都要取词的文字，按字符数需要从页首数起。
+    bytes: Range<usize>,
     /// 是否为竖排或旋转的文字：不分配各字的位置，整个词一起选中。
     upright: bool,
 }
@@ -192,28 +194,30 @@ fn joint(line: &RawLine, next: &RawLine) -> (&'static str, bool) {
 }
 
 impl PageText {
-    /// 解析 `pdftotext -bbox-layout` 的输出 `output`，`sizes` 是所输出的各页的大小。页数不符时返回
-    /// `None`。
+    /// 解析 `pdftotext -bbox-layout` 的输出 `output`，`sizes` 是所输出的各页的大小。读不出
+    /// 外框的词和行跳过，页数不符时返回 `None`。
     pub fn parse(output: &str, sizes: &[PageSize]) -> Option<Vec<PageText>> {
         let mut pages = Vec::new();
         let mut page = PageText::default();
         // 还没有加进页面的块，以及正在读的块。
         let (mut above, mut block) = (Vec::<RawLine>::new(), Vec::<RawLine>::new());
+        // 正在读的一行的外框是否有效：读不出外框的行连同其中的词跳过。
+        let mut in_line = false;
         // 每个标签各占一行。
         for line in output.lines().map(str::trim_start) {
             if line.starts_with("<page ") {
                 page = PageText::default();
             } else if line.starts_with("<line ") {
-                block.push(RawLine {
-                    area: area(line)?,
+                in_line = area(line).is_some();
+                block.extend(area(line).map(|area| RawLine {
+                    area,
                     words: Vec::new(),
-                });
+                }));
             } else if let Some(rest) = line.strip_prefix("<word ") {
-                let text = rest.split_once('>')?.1.strip_suffix("</word>")?;
-                let text: String = unescape(text).chars().filter(|c| !c.is_control()).collect();
-                if !text.is_empty() {
-                    let area = area(rest)?;
-                    block.last_mut()?.words.push(RawWord { area, text });
+                if let Some(word) = raw_word(rest)
+                    && let Some(line) = block.last_mut().filter(|_| in_line)
+                {
+                    line.words.push(word);
                 }
             } else if line.starts_with("</block>") {
                 block.retain(|line| !line.words.is_empty());
@@ -270,11 +274,12 @@ impl PageText {
                     area.right = area.left + (area.right - area.left) * share;
                     text = &text[..cut];
                 }
-                let start = self.len;
+                let (start, byte) = (self.len, self.text.len());
                 self.push(text);
                 self.words.push(Word {
                     area: scaled(area),
                     chars: start..self.len,
+                    bytes: byte..self.text.len(),
                     upright: is_upright(&area, text),
                 });
             }
@@ -471,7 +476,7 @@ impl PageText {
     fn edges(&self, word: &Word) -> Vec<f32> {
         let mut edges = vec![0.0];
         let mut sum = 0.0;
-        for c in self.slice(word.chars.clone()).chars() {
+        for c in self.text[word.bytes.clone()].chars() {
             sum += weight(c);
             edges.push(sum);
         }
@@ -481,6 +486,14 @@ impl PageText {
         }
         edges
     }
+}
+
+/// 读出一个词，`rest` 是 `<word ` 之后的部分；没有文字、读不出外框时为 `None`。
+fn raw_word(rest: &str) -> Option<RawWord> {
+    let text = rest.split_once('>')?.1.strip_suffix("</word>")?;
+    let text: String = unescape(text).chars().filter(|c| !c.is_control()).collect();
+    let area = area(rest)?;
+    (!text.is_empty()).then_some(RawWord { area, text })
 }
 
 /// 读出标签 `tag` 中的外框，单位为点。
