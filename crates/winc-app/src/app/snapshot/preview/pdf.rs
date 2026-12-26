@@ -197,6 +197,32 @@ fn a_pdf_keeps_its_place_when_the_side_bar_opens_or_closes() {
     assert!(toggle_twice(&mut app).iter().all(|(_, y)| *y == 0.0));
 }
 
+#[test]
+fn a_zoomed_pdf_keeps_its_horizontal_place_when_the_side_bar_opens_or_closes() {
+    let mut app = contents_app("pdf-side-bar-zoomed");
+    app.set_pdf_zoom(winc_config::PdfZoom::Percent(200));
+    app.advance_pdf();
+    paint(&mut app);
+    // 内容比正文区域宽出的部分，即横向可以滚动的范围。
+    let hidden = |app: &App| {
+        let pdf = &app.preview.pdf;
+        pdf.width - (pdf.area.w - pdf.strip.w)
+    };
+    // 依次位于左边缘、偏右处和右边缘。
+    for part in [0.0, 0.7, 1.0] {
+        app.preview.pdf.scroll_x = hidden(&app) * part;
+        for _ in 0..2 {
+            let before = hidden(&app);
+            app.toggle_sidebar();
+            paint(&mut app);
+            let range = hidden(&app);
+            assert!(range > 0.0 && (range - before).abs() > 1.0);
+            let after = app.preview.pdf.scroll_x / range;
+            assert!((after - part).abs() < 0.001, "{part}: {after}");
+        }
+    }
+}
+
 /// 每行一个词的一页文字，行宽 400、行高 20，左上角为 (100, 100)；页面大小同 [`contents_app`]。
 fn text_page(lines: &[&str]) -> String {
     let tag = |name: &str, y: usize| {

@@ -333,7 +333,8 @@ pub(crate) struct PdfPreview {
     /// 横向滚动位置和上一帧排出的内容宽度（逻辑像素）；页面比区域宽时可以横向滚动。
     pub scroll_x: f32,
     pub width: f32,
-    /// 下次排版时把放大后比视口宽的页面横向居中：刚打开，或刚采用设置中的缩放。
+    /// 下次排版时把放大后比视口宽的页面横向居中：刚打开、刚采用设置中的缩放，或原来放得下的
+    /// 页面因正文变窄而放不下。
     center: bool,
     /// 触控板捏合累计的缩放比例，见 `PINCH_STEP`。
     pinch: f32,
@@ -650,9 +651,19 @@ impl PdfPreview {
         let (rects, content, height) = page_rects(pages, width, zoom);
         (self.width, self.height) = (content, height);
         let before = std::mem::replace(&mut self.body_width, width);
-        // 位于文档开头时不必换算：第一页上方的留白不随页面缩放。
-        if before != width && self.scroll > 0.0 && self.restore.is_none() {
-            self.restore = place_at(&page_rects(pages, before, zoom).0, self.scroll);
+        if before != width {
+            let (rects, old_content, _) = page_rects(pages, before, zoom);
+            // 位于文档开头时不必换算：第一页上方的留白不随页面缩放。
+            if self.scroll > 0.0 && self.restore.is_none() {
+                self.restore = place_at(&rects, self.scroll);
+            }
+            // 横向按可滚动范围的比例换算，停在左右边缘时仍在边缘；原来放得下的页面居中。
+            let hidden = old_content - before;
+            if hidden > 0.0 {
+                self.scroll_x *= (content - width) / hidden;
+            } else {
+                self.center = true;
+            }
         }
         // 记录的页号超出页数（文件已被替换）时不恢复。
         if let Some((page, at)) = self.restore.take()
