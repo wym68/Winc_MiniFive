@@ -9,6 +9,10 @@ impl App {
     /// 字号、Tab 宽度、主题和各开关，效果与在本窗口的设置页中修改相同，只是不再写文件。
     pub(crate) fn adopt_config(&mut self, config: Config) {
         let old = std::mem::replace(&mut self.config, config);
+        // 改设置的窗口只清除了自己和状态文件中的记录，本窗口的也要清除（见 `settings_toggle`）。
+        if self.config.pdf_confirm_links == Some(false) && old.pdf_confirm_links != Some(false) {
+            self.update_state(winc_config::State::ask_before_links);
+        }
         let new = &self.config;
         if old.keymap != new.keymap || old.shortcuts != new.shortcuts {
             for problem in winc_keymap::install_from(new) {

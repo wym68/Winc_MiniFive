@@ -386,6 +386,16 @@ fn opening_a_pdf_url_asks_until_the_document_is_trusted() {
     assert!(!follow(&mut app, false, 0));
     app.settings_toggle(Setting::PdfConfirmLinks);
     assert!(follow(&mut app, false, 1));
+
+    // 设置在另一个窗口中关闭、重新开启时，同样恢复询问。
+    assert!(follow(&mut app, true, 0));
+    assert!(!follow(&mut app, false, 0));
+    for confirm in [false, true] {
+        let mut config = app.config.clone();
+        config.pdf_confirm_links = Some(confirm);
+        app.adopt_config(config);
+    }
+    assert!(follow(&mut app, false, 1));
 }
 
 /// 打开 PDF 时采用设置中的缩放并保持阅读位置，之后用户调整的倍数保留；选择「上次使用的缩放」时，
