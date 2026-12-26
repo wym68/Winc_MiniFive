@@ -62,6 +62,8 @@ pub enum Hover {
     GifToggle,
     /// PDF 预览右下角工具栏上的按钮。
     PdfTool(crate::app::preview::pdf::PdfTool),
+    /// PDF 预览左栏中的切换按钮、箭头或条目。
+    PdfContents(crate::app::preview::pdf::ContentsTarget),
     /// LaTeX 预览右上角的编译状态（有错误时）。
     LatexStatus,
     /// 行号栏里 LaTeX 编译出错的红点，参数是行（从 0 起）。

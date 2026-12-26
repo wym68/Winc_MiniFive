@@ -3,13 +3,15 @@
 //! 页面的位置由 `PdfPreview::lay_out` 排出；只请求视口内和视口上下各半屏范围内的页，离视口中线近的
 //! 先渲染（见 `App::request_pdf_pages`）。尚未渲染的页有缩略图时先放大显示缩略图，否则显示白色底；
 //! 渲染失败的页在页面中央显示原因。缩放或文件改变后，新的位图渲染完成之前先把旧位图缩放显示。左侧
-//! 是缩略图栏，右下角是自动隐藏的工具栏。
+//! 是显示缩略图或目录的左栏（见 [`contents`]），右下角是自动隐藏的工具栏。
 
 use cpui_render::{Font, Frame, Rect};
 
 use crate::app::preview::pdf::{GAP, PdfTool, ZOOM_RANGE};
 use crate::app::{App, Hover};
 use winc_theme::{Palette, RADIUS_POPUP};
+
+mod contents;
 
 /// 页面与缩略图的占位底色：启用页面深色重着色时贴合编辑器底色，保持原色或浅色主题时保持纸张纯白。
 fn page_bg(p: &Palette, dark_pages: bool) -> cpui_render::Color {
@@ -20,16 +22,12 @@ fn page_bg(p: &Palette, dark_pages: bool) -> cpui_render::Color {
     }
 }
 
-/// 缩略图栏的宽度（逻辑像素）。
-const STRIP_WIDTH: f32 = 136.0;
 /// 缩略图的宽度（逻辑像素）：A4 页在该宽度下高约 136，一屏可显示五六页。
 const THUMB_WIDTH: f32 = 96.0;
 /// 缩略图下方页码一行的高度（逻辑像素）。
 const THUMB_LABEL: f32 = 20.0;
 /// 相邻两项之间、以及首尾与栏边缘之间的间距（逻辑像素）。
 const THUMB_GAP: f32 = 12.0;
-/// 显示缩略图栏所需的预览区域宽度（逻辑像素）：更窄时正文的页面过小。
-const STRIP_MIN_AREA: f32 = 560.0;
 
 /// 在 `area`（窗口坐标）里画当前标签的 PDF。
 pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
@@ -56,19 +54,21 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     // 位图按物理像素对齐：位置和大小都取整到物理像素，绘制时不经插值，线条和文字保持清晰。
     let snap = |v: f32| (v * scale).round() / scale;
 
-    // 只有一页，或预览区域过窄时没有缩略图栏。滑入、滑出期间栏的可见宽度逐帧变化；正文按最终
+    // 只有一页，或预览区域过窄时没有左栏。滑入、滑出期间栏的可见宽度逐帧变化；正文按最终
     // 的宽度排版，只随栏平移，页面的大小不在过渡中反复改变。
-    let strip_fits = pages.len() > 1 && area.w >= STRIP_MIN_AREA;
+    let strip_fits = app.preview.pdf.strip_fits();
+    let strip_width = app.pdf_strip_width();
     let open = strip_fits && !app.state.pdf_thumbnails_hidden;
     let shown = match app.preview.pdf.strip_motion.filter(|_| strip_fits) {
-        Some((true, clock)) => clock.between(0.0, STRIP_WIDTH),
-        Some((false, clock)) => clock.between(STRIP_WIDTH, 0.0),
-        None if open => STRIP_WIDTH,
+        Some((true, clock)) => clock.between(0.0, strip_width),
+        Some((false, clock)) => clock.between(strip_width, 0.0),
+        None if open => strip_width,
         None => 0.0,
     };
     let shown = snap(shown);
     let body = Rect::new(area.x + shown, area.y, area.w - shown, area.h);
-    let fixed = if open { STRIP_WIDTH } else { 0.0 };
+    let fixed = if open { strip_width } else { 0.0 };
+    app.preview.pdf.reserve_strip(fixed);
     let (rects, ratio) = app.preview.pdf.lay_out(&pages, area.w - fixed);
     let (scroll, scroll_x, height) = (
         app.preview.pdf.scroll,
@@ -134,17 +134,28 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
     let wanted: Vec<(usize, u32, u32)> = wanted.into_iter().map(|(_, page)| page).collect();
     let thumbs = if shown > 0.0 {
-        let strip = Rect::new(body.x - STRIP_WIDTH, area.y, STRIP_WIDTH, area.h);
+        let strip = Rect::new(body.x - strip_width, area.y, strip_width, area.h);
         let visible = Rect::new(area.x, area.y, shown, area.h);
-        draw_strip(
-            app,
-            frame,
-            (strip, visible),
-            &pages,
-            &rects,
-            current,
-            dark_pages,
-        )
+        frame.surface_clipped(strip, 0.0, app.palette.sidebar_bg, visible);
+        let edge = Rect::new(strip.right() - 1.0, strip.y, 1.0, strip.h);
+        frame.rect_clipped(edge, 0.0, border, visible);
+        let head = contents::draw_head(app, frame, strip, visible);
+        let below = |r: Rect| Rect::new(r.x, r.y + head, r.w, (r.h - head).max(0.0));
+        let (list, visible) = (below(strip), below(visible));
+        if app.state.pdf_strip_outline {
+            contents::draw_list(app, frame, list, visible);
+            Vec::new()
+        } else {
+            draw_strip(
+                app,
+                frame,
+                (list, visible),
+                &pages,
+                &rects,
+                current,
+                dark_pages,
+            )
+        }
     } else {
         Vec::new()
     };
@@ -162,9 +173,9 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     crate::view::draw_scrollbar(app, frame, bar, owner, area, scroll, height);
 }
 
-/// 画缩略图栏，返回这一帧需要的缩略图：（页号，位图宽度，位图高度）。
+/// 画左栏中的缩略图，返回这一帧需要的缩略图：（页号，位图宽度，位图高度）。
 ///
-/// `strip` 是栏的位置（窗口坐标），`visible` 是其中可见的部分：滑入、滑出期间栏有一部分在预览
+/// `strip` 是栏顶以下的位置（窗口坐标），`visible` 是其中可见的部分：滑入、滑出期间栏有一部分在预览
 /// 区域之外。`rects` 是各页在正文中的位置，`current` 是当前页；当前页改变时把它滚入栏内。
 fn draw_strip(
     app: &mut App,
@@ -175,10 +186,9 @@ fn draw_strip(
     current: usize,
     dark_pages: bool,
 ) -> Vec<(usize, u32, u32)> {
-    let (sidebar_bg, border, accent, text_color, text_muted, thumb_bg) = {
+    let (border, accent, text_color, text_muted, thumb_bg) = {
         let p = &*app.palette;
         (
-            p.sidebar_bg,
             p.border,
             p.accent,
             p.text,
@@ -186,10 +196,6 @@ fn draw_strip(
             page_bg(p, dark_pages),
         )
     };
-    frame.surface_clipped(strip, 0.0, sidebar_bg, visible);
-    let edge = Rect::new(strip.right() - 1.0, strip.y, 1.0, strip.h);
-    frame.rect_clipped(edge, 0.0, border, visible);
-
     // 各项在栏内的位置（顶部，缩略图高度），相对内容顶部。
     let mut y = THUMB_GAP;
     let items: Vec<(f32, f32)> = (pages.iter())

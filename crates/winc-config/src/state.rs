@@ -188,6 +188,8 @@ pub struct State {
     pub changelists: BTreeMap<PathBuf, RepoChangelists>,
     /// PDF 预览是否隐藏页面缩略图栏；默认显示。所有窗口共用，下次启动沿用。
     pub pdf_thumbnails_hidden: bool,
+    /// PDF 预览的左栏是否显示目录；默认显示缩略图。所有窗口共用，下次启动沿用。
+    pub pdf_strip_outline: bool,
     /// 深色主题下 PDF 预览是否保持页面原色（白底原图，避免照片反色失真）；默认按深色主题重着色。
     /// 所有窗口共用，下次启动沿用。
     pub pdf_original_colors: bool,
@@ -675,6 +677,7 @@ impl State {
             .get("pdfThumbnailsHidden")
             .and_then(Json::as_bool)
             .unwrap_or(false);
+        state.pdf_strip_outline = root.get("pdfStripOutline").and_then(Json::as_bool) == Some(true);
         state.pdf_original_colors =
             root.get("pdfOriginalColors").and_then(Json::as_bool) == Some(true);
         state.markdown_toc_pinned =
@@ -926,6 +929,9 @@ impl State {
         }
         if self.pdf_thumbnails_hidden {
             fields.push(("pdfThumbnailsHidden", Json::Bool(true)));
+        }
+        if self.pdf_strip_outline {
+            fields.push(("pdfStripOutline", Json::Bool(true)));
         }
         if self.pdf_original_colors {
             fields.push(("pdfOriginalColors", Json::Bool(true)));

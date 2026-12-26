@@ -21,7 +21,10 @@ use winit::keyboard::{Key, NamedKey};
 use crate::app::animation::{Clock, PDF_MOTION};
 use crate::app::{App, UserEvent};
 
+mod contents;
 mod tools;
+
+pub use contents::{Contents, ContentsTarget};
 
 /// 方向键每次滚动的距离（逻辑像素）：约为正文三行的高度。
 const ARROW_STEP: f32 = 48.0;
@@ -310,7 +313,7 @@ pub(crate) struct PdfPreview {
     pub(crate) zoom_motion: Option<ZoomMotion>,
     /// 缩略图栏正在滑入（真）或滑出，及其时钟。
     pub(crate) strip_motion: Option<(bool, Clock)>,
-    /// 上一帧缩略图栏的区域（窗口坐标）；不显示时为空矩形。
+    /// 上一帧左栏中缩略图或目录列表的区域（窗口坐标，不含栏顶）；不显示时为空矩形。
     pub strip: Rect,
     /// 渲染好的缩略图：页号到位图，只保留缩略图栏当前需要的页。
     pub thumbs: HashMap<usize, Arc<Pixels>>,
@@ -319,6 +322,10 @@ pub(crate) struct PdfPreview {
     pub strip_height: f32,
     /// 上一帧的当前页（视口中线所在的页）；改变时缩略图栏滚动到该页。
     pub current: usize,
+    /// 左栏显示目录时的状态。
+    pub contents: Contents,
+    /// 上一帧正文左侧为左栏留出的宽度（逻辑像素），见 [`PdfPreview::reserve_strip`]。
+    strip_reserved: f32,
     /// 右下角工具栏的显示状态。
     pub(crate) tools: tools::Tools,
     /// LaTeX 分栏上一次对齐时的（文档、PDF 的序号、左侧的滚动位置）。换文档时保留。
@@ -367,6 +374,8 @@ impl Default for PdfPreview {
             strip_scroll: 0.0,
             strip_height: 0.0,
             current: 0,
+            contents: Contents::default(),
+            strip_reserved: 0.0,
             tools: tools::Tools::default(),
             synced: None,
             status_width: None,
@@ -457,6 +466,7 @@ impl PdfPreview {
         self.strip_scroll = 0.0;
         self.strip_height = 0.0;
         self.current = 0;
+        self.contents = Contents::default();
         self.tools = tools::Tools::default();
     }
 
@@ -666,7 +676,10 @@ impl App {
                 None => (pdf.places.get(&path).copied()).or_else(|| self.saved_pdf_place(&path)),
             };
             let pdf = &mut self.preview.pdf;
+            // LaTeX 重新编译后路径可能不同：仍是同一文档，保留收起的条目。
+            let contents = same.then(|| std::mem::take(&mut pdf.contents));
             pdf.reset();
+            pdf.contents = contents.unwrap_or_default();
             pdf.scroll = scroll.unwrap_or(0.0);
             pdf.restore = saved;
             pdf.path = Some(path.clone());
@@ -783,6 +796,7 @@ impl App {
                     changed = true;
                 }
                 Done::Outline(generation, items) if generation == pdf.generation => {
+                    pdf.contents.set_items(&items);
                     pdf.outline = Some(Arc::from(items));
                     self.outline_source_changed();
                     changed = true;

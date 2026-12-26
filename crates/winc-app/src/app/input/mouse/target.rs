@@ -352,6 +352,7 @@ impl App {
             }
             Target::GifToggle => Hover::GifToggle,
             Target::PdfTool(tool) => Hover::PdfTool(tool),
+            Target::PdfContents(target) => Hover::PdfContents(target),
             Target::LatexStatus => Hover::LatexStatus,
             Target::LatexProblem(line) => Hover::LatexProblem(line),
             Target::LatexSource => Hover::None,
@@ -926,16 +927,11 @@ impl App {
         if self.hits.latex_status.contains(x, y) {
             return Target::LatexStatus;
         }
+        if let Some(target) = self.pdf_strip_target(x, y) {
+            return target;
+        }
         if self.on_pdf_source(x, y) {
             return Target::LatexSource;
-        }
-        if self.preview.pdf.strip.contains(x, y) {
-            let thumb = self
-                .hits
-                .pdf_thumbs
-                .iter()
-                .find(|(rect, _)| rect.contains(x, y));
-            return thumb.map_or(Target::Blocked, |&(_, to)| Target::PdfThumb(to));
         }
         // 在预览上按下时选择文字并获得焦点，以便用键盘滚动和复制。可编辑的预览中停在链接上时
         // 记下是哪个链接，用来提示地址。
@@ -1333,6 +1329,8 @@ pub(super) enum Target {
     Panel(Hover),
     /// PDF 预览缩略图栏中的一页，参数为点击后正文滚动到的位置（逻辑像素）。
     PdfThumb(f32),
+    /// PDF 预览左栏中的切换按钮、箭头或条目。
+    PdfContents(crate::app::preview::pdf::ContentsTarget),
     /// 图片标签右下角的 GIF 播放与暂停按钮。
     GifToggle,
     /// PDF 预览右下角工具栏上的按钮。

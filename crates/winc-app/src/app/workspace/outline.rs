@@ -201,7 +201,7 @@ enum OutlineDoc {
 
 /// 把 PDF 或 EPUB 的目录（各条的标题、层级和指向的页）换成大纲的各项：页记在 `line`（没有页
 /// 时为 `usize::MAX`），上级是外一层最近的一条，收起状态按名字记录时与代码的符号相同。
-fn contents_symbols<'a>(
+pub(in crate::app) fn contents_symbols<'a>(
     entries: impl Iterator<Item = (&'a str, usize, Option<usize>)>,
 ) -> Vec<Symbol> {
     let mut parents: Vec<String> = Vec::new();
@@ -245,7 +245,7 @@ type AnchorTops = (
 /// 返回各符号的路径：从最外层上级到自身的名字，以 `\u{1f}`（单元分隔符）连接。
 ///
 /// 路径用于记住收起的符号；同名的同级符号共用一个路径，一起收起、展开。
-fn symbol_paths(items: &[Symbol]) -> Vec<String> {
+pub(in crate::app) fn symbol_paths(items: &[Symbol]) -> Vec<String> {
     let mut stack: Vec<&str> = Vec::new();
     items
         .iter()

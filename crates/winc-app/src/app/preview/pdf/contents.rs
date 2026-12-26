@@ -1,0 +1,176 @@
+//! PDF 预览左栏的目录：列出的条目、当前条目、展开收起，以及左栏在缩略图和目录之间的切换。
+//!
+//! 条目取自 [`PdfPreview::outline`]，与侧栏的大纲面板互不影响。两种模式共用左栏的滚动位置
+//! （`PdfPreview::strip_scroll`），由当前显示的一种填写。
+
+use std::collections::HashSet;
+
+use winc_editor::symbols::Symbol;
+use winc_preview::pdf::OutlineItem;
+
+use super::PdfPreview;
+use crate::app::workspace::outline::{contents_symbols, symbol_paths};
+use crate::app::{App, outline_has_children};
+
+/// 缩略图栏的宽度（逻辑像素）。
+const THUMBS_WIDTH: f32 = 136.0;
+/// 目录栏的默认宽度（逻辑像素）。
+const CONTENTS_WIDTH: f32 = 240.0;
+/// 显示左栏所需的预览区域宽度（逻辑像素）：更窄时正文的页面过小。
+const STRIP_MIN_AREA: f32 = 560.0;
+
+/// 左栏中除缩略图以外可以点击的位置。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContentsTarget {
+    /// 栏顶的「缩略图」。
+    Thumbnails,
+    /// 栏顶的「目录」。
+    Outline,
+    /// 有下级的条目行首的箭头，值为 [`Contents::items`] 的下标。
+    Arrow(usize),
+    /// 一个条目，值同上。
+    Row(usize),
+}
+
+/// 目录的状态；换文件时清空，同一文件重新打开（LaTeX 重新编译）时保留。
+#[derive(Default)]
+pub struct Contents {
+    /// 各条目：`line` 是指向的页（从 0 起），没有目标页时为 `usize::MAX`。
+    pub items: Vec<Symbol>,
+    /// 各条目在页内的位置：到页面上沿的距离与页高之比。
+    tops: Vec<f32>,
+    /// 各条目的路径，收起状态按它记录。
+    paths: Vec<String>,
+    /// 已收起的条目的路径。
+    collapsed: HashSet<String>,
+    /// 上次滚动到可见的当前条目：当前条目改变时才再次滚动，用户滚动目录后不被拉回。
+    pub(super) revealed: Option<usize>,
+}
+
+impl Contents {
+    /// 换成 `outline` 中的条目。
+    pub(super) fn set_items(&mut self, outline: &[OutlineItem]) {
+        let entries = (outline.iter()).map(|i| (i.title.as_str(), i.level, i.page));
+        self.items = contents_symbols(entries);
+        self.tops = outline.iter().map(|i| i.top.unwrap_or(0.0)).collect();
+        self.paths = symbol_paths(&self.items);
+        self.revealed = None;
+    }
+
+    /// 第 `i` 个条目是否已收起。
+    pub(crate) fn is_collapsed(&self, i: usize) -> bool {
+        self.collapsed.contains(&self.paths[i])
+    }
+
+    /// 依次列出的条目（[`Contents::items`] 的下标）：收起的条目的下级不列出。
+    pub(crate) fn rows(&self) -> Vec<usize> {
+        let mut rows = Vec::new();
+        let mut hidden_below = None;
+        for (i, item) in self.items.iter().enumerate() {
+            if hidden_below.is_some_and(|depth| item.depth > depth) {
+                continue;
+            }
+            hidden_below = None;
+            rows.push(i);
+            if outline_has_children(&self.items, i) && self.is_collapsed(i) {
+                hidden_below = Some(item.depth);
+            }
+        }
+        rows
+    }
+
+    /// 收起或展开第 `i` 个条目。
+    fn toggle(&mut self, i: usize) {
+        let path = &self.paths[i];
+        if !self.collapsed.remove(path) {
+            self.collapsed.insert(path.clone());
+        }
+    }
+}
+
+impl PdfPreview {
+    /// 左栏是否放得下：不止一页，且预览区域不过窄。
+    pub(crate) fn strip_fits(&self) -> bool {
+        matches!(&self.pages, Some(Ok(pages)) if pages.len() > 1) && self.area.w >= STRIP_MIN_AREA
+    }
+
+    /// 记下正文左侧为左栏留出的宽度 `width`。宽度改变后正文重新排版，保持当前阅读位置。
+    pub(crate) fn reserve_strip(&mut self, width: f32) {
+        if std::mem::replace(&mut self.strip_reserved, width) != width {
+            self.restore = self.restore.or(self.place);
+        }
+    }
+}
+
+impl App {
+    /// 左栏完全露出时的宽度（逻辑像素）。
+    pub(crate) fn pdf_strip_width(&self) -> f32 {
+        if self.state.pdf_strip_outline {
+            CONTENTS_WIDTH
+        } else {
+            THUMBS_WIDTH
+        }
+    }
+
+    /// 突出显示的条目：已经读到的最后一项，它被收起的上级挡住时为该上级。`rows` 是列出的条目。
+    pub(crate) fn pdf_contents_highlight(&self, rows: &[usize]) -> Option<usize> {
+        let contents = &self.preview.pdf.contents;
+        let marks = (contents.items.iter().zip(&contents.tops)).map(|(s, &top)| (s.line, top));
+        let at = self.pdf_reached(marks)?;
+        rows.iter().rev().copied().find(|&i| i <= at)
+    }
+
+    /// 当前条目改变时把它所在的行滚动到可见；`row` 是它在列表中的行号，`height` 是行高。
+    pub(crate) fn reveal_pdf_contents(&mut self, item: usize, row: usize, height: f32) {
+        let pdf = &mut self.preview.pdf;
+        if pdf.contents.revealed.replace(item) != Some(item) {
+            let top = row as f32 * height;
+            let lowest = (top + height - pdf.strip.h).max(0.0);
+            pdf.strip_scroll = pdf.strip_scroll.max(lowest).min(top);
+        }
+    }
+
+    /// 左栏改为显示目录（`outline` 为真）或缩略图，并记入状态文件。
+    fn show_pdf_outline(&mut self, outline: bool) {
+        if self.state.pdf_strip_outline == outline {
+            return;
+        }
+        self.update_state(move |state| state.pdf_strip_outline = outline);
+        // 两种模式的内容高度不同：切换后重新滚动到当前页或当前条目。
+        let pdf = &mut self.preview.pdf;
+        pdf.strip_scroll = 0.0;
+        pdf.current = usize::MAX;
+        pdf.contents.revealed = None;
+        self.request_redraw();
+    }
+
+    /// 正文滚动到第 `i` 个条目指向的位置；没有目标页时不动。
+    fn jump_to_pdf_contents(&mut self, i: usize) {
+        let contents = &self.preview.pdf.contents;
+        let (page, top) = (contents.items[i].line, contents.tops[i]);
+        self.scroll_pdf_to_place(page, top);
+    }
+
+    /// 处理点击左栏中的 `target`。
+    pub(in crate::app) fn press_pdf_contents(&mut self, target: ContentsTarget) {
+        match target {
+            ContentsTarget::Thumbnails => self.show_pdf_outline(false),
+            ContentsTarget::Outline => self.show_pdf_outline(true),
+            ContentsTarget::Arrow(i) => self.preview.pdf.contents.toggle(i),
+            ContentsTarget::Row(i) => self.jump_to_pdf_contents(i),
+        }
+        self.request_redraw();
+    }
+}
+
+#[cfg(test)]
+impl PdfPreview {
+    /// 测试中直接填入页面大小和目录，结束打开文件的线程：不依赖系统的 PDF 渲染器。
+    pub(crate) fn fill_for_test(&mut self, pages: Vec<super::PageSize>, outline: &[OutlineItem]) {
+        self.requests = None;
+        self.generation += 1;
+        self.pages = Some(Ok(pages.into()));
+        self.outline = Some(outline.into());
+        self.contents.set_items(outline);
+    }
+}

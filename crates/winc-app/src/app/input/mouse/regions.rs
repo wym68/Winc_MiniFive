@@ -484,6 +484,17 @@ impl App {
             && !self.over_result_overflow_row(y)
     }
 
+    /// PDF 预览的左栏中 (`x`, `y`) 处的目标，空白处为 [`Target::Blocked`]；不在左栏中时为 `None`。
+    pub(super) fn pdf_strip_target(&self, x: f32, y: f32) -> Option<Target> {
+        let (area, strip) = (self.preview.pdf.area, self.preview.pdf.strip);
+        if !cpui_render::Rect::new(area.x, area.y, strip.w, area.h).contains(x, y) {
+            return None;
+        }
+        let contents = hit(&self.hits.pdf_contents, x, y).map(Target::PdfContents);
+        let thumb = || hit(&self.hits.pdf_thumbs, x, y).map(Target::PdfThumb);
+        Some(contents.or_else(thumb).unwrap_or(Target::Blocked))
+    }
+
     /// 按下大纲中的一处：标题行、箭头、符号行按绘制时记下的位置处理，列表的空白处把焦点交给
     /// 大纲。
     fn click_outline(&mut self, x: f32, y: f32) {
