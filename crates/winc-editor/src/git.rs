@@ -1333,6 +1333,11 @@ impl Git {
             .env("GIT_OPTIONAL_LOCKS", "0")
             // 禁用终端提示：没有 askpass 程序（见 `Git::ask_through`）时直接失败，不阻塞进程。
             .env("GIT_TERMINAL_PROMPT", "0")
+            // 环境或 `core.askPass` 指定的 askpass 程序（例如桌面环境设置的 `SSH_ASKPASS`）同样
+            // 不使用，否则会弹出不属于本程序的窗口：换成总是失败的 `false`（不存在时同样失败）。
+            .env("GIT_ASKPASS", "false")
+            .env("SSH_ASKPASS", "false")
+            .env("SSH_ASKPASS_REQUIRE", "force")
             // 不打开编辑器：`rebase --continue` 等操作会打开它修改提交信息，这里沿用原来的信息。
             .env("GIT_EDITOR", ":")
             // 待办列表也不打开编辑器（`sequence.editor` 优先于 `GIT_EDITOR`）：`pull.rebase` 设为

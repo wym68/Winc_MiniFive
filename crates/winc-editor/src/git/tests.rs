@@ -742,14 +742,18 @@ const ISOLATED_REMOTE: [&str; 4] = ["-c", "credential.helper=", "-c", "http.prox
 #[cfg(unix)]
 #[test]
 fn operations_ask_through_the_askpass_program_and_keep_their_output() {
-    let shell = Shell::with_vars(std::env::vars_os().collect());
-    let Some(git) = git_with_shell(shell) else {
-        return;
-    };
     let dir = crate::test_util::scratch("askpass");
     let root = winc_config::files::canonicalize(&dir).unwrap();
     let asked = root.join("asked");
     let program = root.join("askpass.sh");
+    // 桌面环境常设置 `SSH_ASKPASS`，`git` 会用它弹出窗口：继承的程序不应被运行。
+    let mut vars: Vec<_> = std::env::vars_os()
+        .filter(|(name, _)| name != "SSH_ASKPASS" && name != "GIT_ASKPASS")
+        .collect();
+    vars.push(("SSH_ASKPASS".into(), program.clone().into()));
+    let Some(git) = git_with_shell(Shell::with_vars(vars)) else {
+        return;
+    };
     let body = format!(
         "#!/bin/sh\necho \"$WINC_GIT_ASKPASS|$1\" >> '{}'\n\
          case \"$1\" in Username*) echo me;; *) echo s3cret;; esac\n",
