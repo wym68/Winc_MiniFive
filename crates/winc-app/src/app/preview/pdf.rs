@@ -52,6 +52,21 @@ pub(crate) const ZOOM_RANGE: (f32, f32) = (0.5, 2.0);
 ///
 /// 取 2 倍屏上最宽的 A4 页放大到 2 倍时的大小（3440 × 4866）。
 const MAX_PAGE_PIXELS: f64 = 17_000_000.0;
+/// 倍数为 `zoom` 时，显示为 `width × height`（物理像素）的一页要渲染的位图大小。
+///
+/// 设置中的默认缩放和上次的缩放不按 [`MAX_PAGE_PIXELS`] 限制：放大后位图超过它时按比例缩小，但不
+/// 小于倍数为 1 时的大小，绘制时再放大显示。
+pub(crate) fn bitmap_size(width: u32, height: u32, zoom: f32) -> (u32, u32) {
+    let pixels = f64::from(width) * f64::from(height);
+    let limit = MAX_PAGE_PIXELS.max(pixels / f64::from(zoom).powi(2).max(1.0));
+    let ratio = (limit / pixels).sqrt();
+    if ratio >= 1.0 {
+        return (width, height);
+    }
+    let shrunk = |side: u32| ((f64::from(side) * ratio) as u32).max(1);
+    (shrunk(width), shrunk(height))
+}
+
 /// 触控板捏合累计到该比例时缩放一档；PDF 预览与图片预览共用。
 pub(in crate::app::preview) const PINCH_STEP: f32 = 0.2;
 
@@ -1253,5 +1268,16 @@ mod tests {
         let expected = (rects[2].y + 0.25 * rects[2].h).clamp(0.0, pdf.max_scroll());
         assert!((pdf.scroll - expected).abs() < 0.01);
         assert!(pdf.scroll > rects[1].y);
+    }
+
+    /// 放大后的位图不超过上限并保持比例；倍数为 1 时本来就超过上限的长页面不降低清晰度。
+    #[test]
+    fn zoomed_bitmaps_stay_within_the_limit() {
+        assert_eq!(bitmap_size(3440, 4866, 2.0), (3440, 4866));
+        let (w, h) = bitmap_size(3440, 9000, 2.0);
+        assert!(f64::from(w) * f64::from(h) <= MAX_PAGE_PIXELS, "{w} × {h}");
+        assert!((f64::from(h) / f64::from(w) - 9000.0 / 3440.0).abs() < 0.001);
+        assert_eq!(bitmap_size(1720, 12000, 1.0), (1720, 12000));
+        assert_eq!(bitmap_size(3440, 24000, 2.0), (1720, 12000));
     }
 }

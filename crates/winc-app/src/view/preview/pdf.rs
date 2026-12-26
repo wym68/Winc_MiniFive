@@ -7,7 +7,7 @@
 
 use cpui_render::{Font, Frame, Rect};
 
-use crate::app::preview::pdf::{At, ContentsTarget, GAP, PdfTool, ZOOM_RANGE};
+use crate::app::preview::pdf::{At, ContentsTarget, GAP, PdfTool, ZOOM_RANGE, bitmap_size};
 use crate::app::{App, Focus, Hover};
 use winc_theme::{Palette, RADIUS_POPUP};
 
@@ -93,7 +93,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
         }
         let px = |v: f32| (v * scale).round().max(1.0) as u32;
         // 请求的是最终倍数下的大小；缩放过渡期间本帧显示的大小与它不同。
-        let (w, h) = (px(rect.w * ratio), px(rect.h * ratio));
+        let (w, h) = bitmap_size(px(rect.w * ratio), px(rect.h * ratio), app.preview.pdf.zoom);
         let distance = (top - middle).max(middle - (top + rect.h)).max(0.0);
         wanted.push((distance, (i, w, h)));
         if top <= body.y + body.h / 2.0 {
