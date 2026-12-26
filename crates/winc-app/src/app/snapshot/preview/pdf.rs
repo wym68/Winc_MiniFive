@@ -416,6 +416,20 @@ fn pdf_zoom_starts_from_the_setting() {
     let after = app.pdf_reading().unwrap();
     assert_eq!(after.0, before.0);
     assert!((after.1 - before.1).abs() < 0.01);
+    // 放大后比视口宽的页面居中；切换到别的标签再回来时重新打开，同样居中。
+    let centered = |app: &App| {
+        let pdf = &app.preview.pdf;
+        let hidden = pdf.width - (pdf.area.w - pdf.strip.w);
+        hidden > 0.0 && (pdf.scroll_x - hidden / 2.0).abs() < 1.0
+    };
+    assert!(centered(&app));
+    app.new_file();
+    app.advance_pdf();
+    app.activate_tab(0);
+    app.advance_pdf();
+    (app.preview.pdf).fill_for_test(vec![SIZE_OF_PAGE; 4], &[]);
+    paint(&mut app);
+    assert!(centered(&app));
     assert!(app.zoom_pdf(Some(true), None));
     app.advance_pdf();
     assert_eq!(app.preview.pdf.zoom, 2.0);

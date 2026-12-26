@@ -333,6 +333,8 @@ pub(crate) struct PdfPreview {
     /// 横向滚动位置和上一帧排出的内容宽度（逻辑像素）；页面比区域宽时可以横向滚动。
     pub scroll_x: f32,
     pub width: f32,
+    /// 下次排版时把放大后比视口宽的页面横向居中：刚打开，或刚采用设置中的缩放。
+    center: bool,
     /// 触控板捏合累计的缩放比例，见 `PINCH_STEP`。
     pinch: f32,
     /// 进行中的缩放过渡。
@@ -398,6 +400,7 @@ impl Default for PdfPreview {
             zoom: 1.0,
             zoom_default: None,
             scroll_x: 0.0,
+            center: true,
             width: 0.0,
             pinch: 0.0,
             zoom_motion: None,
@@ -471,6 +474,7 @@ impl PdfPreview {
         if zoom != self.zoom {
             self.zoom = zoom;
             self.zoom_motion = None;
+            self.center = true;
             self.restore = self.restore.or(self.place);
         }
     }
@@ -514,6 +518,7 @@ impl PdfPreview {
         self.scroll = 0.0;
         self.height = 0.0;
         self.scroll_x = 0.0;
+        self.center = true;
         self.pinch = 0.0;
         self.zoom_motion = None;
         self.thumbs.clear();
@@ -648,6 +653,9 @@ impl PdfPreview {
             && let Some(rect) = rects.get(page)
         {
             self.scroll = rect.y + at * rect.h;
+        }
+        if std::mem::take(&mut self.center) {
+            self.scroll_x = (content - width) / 2.0;
         }
         if let Some(m) = motion {
             self.hold(&rects, m.page, m.at, m.anchor);
