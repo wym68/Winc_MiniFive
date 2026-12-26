@@ -111,10 +111,9 @@ fn the_pdf_built_from_the_source_is_chosen() {
     assert_eq!(active_path(&app), ours);
 }
 
-/// 分栏预览的 PDF 默认跟随源码滚动；关闭后停在原处，`⇧` 双击源码时才滚动，重新开启后立即对齐。
-#[test]
-fn the_latex_preview_follows_the_source_unless_turned_off() {
-    let (tex, out) = project("latex-follow");
+/// 分栏预览 `main.tex` 编译出的 6 页 PDF 的窗口，以及源文件的路径。
+fn latex_split(name: &str) -> (App, PathBuf) {
+    let (tex, out) = project(name);
     std::fs::write(&tex, "text\n".repeat(200)).unwrap();
     let pdf = out.join("main.pdf");
     std::fs::write(&pdf, "%PDF-1.4\n").unwrap();
@@ -130,6 +129,13 @@ fn the_latex_preview_follows_the_source_unless_turned_off() {
     };
     app.preview.pdf.fill_for_test(vec![page; 6], &[]);
     paint(&mut app);
+    (app, tex)
+}
+
+/// 分栏预览的 PDF 默认跟随源码滚动；关闭后停在原处，`⇧` 双击源码时才滚动，重新开启后立即对齐。
+#[test]
+fn the_latex_preview_follows_the_source_unless_turned_off() {
+    let (mut app, tex) = latex_split("latex-follow");
     let frame = |app: &mut App| {
         app.sync_latex_pdf();
         paint(app);
@@ -153,4 +159,21 @@ fn the_latex_preview_follows_the_source_unless_turned_off() {
 
     app.settings_toggle(winc_layout::Setting::LatexSyncScroll);
     assert_eq!(frame(&mut app), 0);
+}
+
+#[test]
+fn the_wheel_zooms_the_latex_preview_while_the_command_key_is_held() {
+    use winit::event::TouchPhase;
+
+    let (mut app, _) = latex_split("latex-wheel-zoom");
+    let (area, strip) = (app.preview.pdf.area, app.preview.pdf.strip.w);
+    app.on_mouse_move(
+        area.x + strip + (area.w - strip) / 2.0,
+        area.y + area.h / 2.0,
+    );
+    app.pointer.modifiers = command_modifiers();
+    app.on_wheel_event(MouseScrollDelta::LineDelta(0.0, 1.0), TouchPhase::Moved);
+    assert_eq!(app.preview.pdf.zoom, 1.25);
+    app.on_wheel_event(MouseScrollDelta::LineDelta(0.0, -1.0), TouchPhase::Moved);
+    assert_eq!(app.preview.pdf.zoom, 1.0);
 }

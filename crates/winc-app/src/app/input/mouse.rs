@@ -321,7 +321,10 @@ impl App {
             && !keys.shift_key()
             && !keys.alt_key();
         let zoomed = match self.target_at(self.pointer.mouse.0, self.pointer.mouse.1) {
-            Target::Editor | Target::PdfText if self.on_pdf_body() => Some(Zoomed::Pdf),
+            // 按住主修饰键时，编译出的 PDF 上是回到源码的目标。
+            Target::Editor | Target::PdfText | Target::LatexSource if self.on_pdf_body() => {
+                Some(Zoomed::Pdf)
+            }
             Target::Picture => Some(Zoomed::Picture),
             Target::MarkdownText(_) => Some(Zoomed::Markdown),
             Target::Editor | Target::Gutter | Target::Breakpoint(_) => Some(Zoomed::Editor),
