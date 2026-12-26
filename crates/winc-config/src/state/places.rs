@@ -16,14 +16,50 @@ pub struct FilePlace {
     /// 阅读位置：视口顶边所在的页（PDF）或顶层块（EPUB），从 0 起，以及视口顶边到它上边缘的
     /// 距离与它的高度之比。
     pub view: Option<(usize, f32)>,
-    /// 打开其中的网址之前不再询问。
-    pub opens_links: bool,
+    /// 打开其中的网址之前不再询问的范围；`None` 表示照常询问。
+    pub opens_links: Option<LinkTrust>,
+}
+
+/// 打开一个文件中的网址之前不再询问的范围。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkTrust {
+    /// 不论内容：由这个源文件编译出的 PDF，每次编译后内容都不同。
+    Always,
+    /// 只限 SHA-256 为此值的内容：同一路径换成其他文件后重新询问。
+    Content([u8; 32]),
+}
+
+impl LinkTrust {
+    /// 从状态文件中的写法读出：`true` 或 64 位十六进制的 SHA-256。
+    fn read(value: &Json) -> Option<LinkTrust> {
+        if value.as_bool() == Some(true) {
+            return Some(LinkTrust::Always);
+        }
+        let (pairs, []) = value.as_str()?.as_bytes().as_chunks::<2>() else {
+            return None;
+        };
+        let digit = |c: u8| char::from(c).to_digit(16);
+        let bytes: Option<Vec<u8>> = (pairs.iter())
+            .map(|&[high, low]| Some((digit(high)? * 16 + digit(low)?) as u8))
+            .collect();
+        Some(LinkTrust::Content(bytes?.try_into().ok()?))
+    }
+
+    /// 返回在状态文件中的写法。
+    fn json(self) -> Json {
+        match self {
+            LinkTrust::Always => Json::Bool(true),
+            LinkTrust::Content(digest) => {
+                Json::String(digest.iter().map(|byte| format!("{byte:02x}")).collect())
+            }
+        }
+    }
 }
 
 impl FilePlace {
     /// 是否什么都没有记：这样的记录不保存。
     fn is_empty(&self) -> bool {
-        self.text.is_none() && self.view.is_none() && !self.opens_links
+        self.text.is_none() && self.view.is_none() && self.opens_links.is_none()
     }
 }
 
@@ -49,7 +85,7 @@ impl State {
     /// 打开各文件中的网址之前恢复询问。
     pub fn ask_before_links(&mut self) {
         for (_, place) in &mut self.places {
-            place.opens_links = false;
+            place.opens_links = None;
         }
         self.places.retain(|(_, place)| !place.is_empty());
     }
@@ -114,7 +150,7 @@ pub(super) fn read_file_places(value: Option<&Json>) -> Vec<(PathBuf, FilePlace)
         let place = FilePlace {
             text,
             view: item.get("view").and_then(read_view),
-            opens_links: item.get("opensLinks").and_then(Json::as_bool) == Some(true),
+            opens_links: item.get("opensLinks").and_then(LinkTrust::read),
         };
         let known = places.iter().any(|(file, _)| file.as_os_str() == path);
         if !path.is_empty() && !place.is_empty() && !known && places.len() < MAX_PLACES {
@@ -137,8 +173,8 @@ pub(super) fn write_file_places(places: &[(PathBuf, FilePlace)]) -> Json {
             let at = (f64::from(at) * 1e4).round() / 1e4;
             fields.push(("view", Json::Array(vec![number(index), Json::Number(at)])));
         }
-        if place.opens_links {
-            fields.push(("opensLinks", Json::Bool(true)));
+        if let Some(trust) = place.opens_links {
+            fields.push(("opensLinks", trust.json()));
         }
         let fields = fields
             .into_iter()

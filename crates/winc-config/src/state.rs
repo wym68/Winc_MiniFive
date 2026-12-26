@@ -1558,7 +1558,7 @@ pub use changelists::{Changelist, ChangelistNameError, RepoChangelists};
 pub use file_pages::PageTab;
 pub use panes::{PaneNode, SessionPane, SessionPanes};
 use panes::{panes_json, read_panes};
-pub use places::{FilePlace, MAX_PLACES};
+pub use places::{FilePlace, LinkTrust, MAX_PLACES};
 use places::{read_file_places, write_file_places};
 pub use plugin_inputs::MAX_PLUGIN_INPUT_PROJECTS;
 pub use plugin_updates::PluginUpdate;

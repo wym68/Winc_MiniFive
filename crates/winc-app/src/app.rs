@@ -448,8 +448,8 @@ pub enum UserEvent {
     GitForcePush,
     /// 确认框中确认推送对话框的强制推送。
     GitForcePushDialog,
-    /// 确认框中同意打开 PDF 中的网址；勾选了「不再询问」时第二项为所在的文档。
-    OpenPdfLink(String, Option<PathBuf>),
+    /// 确认框中同意打开 PDF 中的网址；勾选了「不再询问」时第二项为所在的文档和范围。
+    OpenPdfLink(String, Option<(PathBuf, winc_config::LinkTrust)>),
     /// 新增 TODO 的确认框：仍然提交（`true`）或取消。
     GitCommitTodo(bool),
     /// 暂存全部更改的确认框：暂存并提交（第一项为 `true`）或取消；第二项为勾选了「不再询问」。

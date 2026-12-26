@@ -7,6 +7,7 @@ use winit::keyboard::NamedKey;
 
 use super::*;
 use crate::app::preview::pdf::{ContentsTarget, Place, page_rects};
+use winc_config::LinkTrust;
 use winc_keymap::Action;
 
 /// 预览中的 PDF 可以被其他程序改写，例如 LaTeX、Typst 重新编译：预览不占用文件，改写后按新的
@@ -364,7 +365,7 @@ fn clicking_a_pdf_link_jumps_and_going_back_returns() {
         },
         target: LinkTarget::Page(2, Some(0.5)),
     };
-    (app.preview.pdf).fill_links_for_test(HashMap::from([(0, vec![link])]));
+    (app.preview.pdf).fill_links_for_test(HashMap::from([(0, vec![link])]), [0; 32]);
     app.scroll_pdf(-30.0);
     paint(&mut app);
     app.track_navigation();
@@ -417,7 +418,7 @@ fn opening_a_pdf_url_asks_until_the_document_is_trusted() {
         },
         target: LinkTarget::Url("https://example.com/a".to_owned()),
     };
-    (app.preview.pdf).fill_links_for_test(HashMap::from([(0, vec![link])]));
+    (app.preview.pdf).fill_links_for_test(HashMap::from([(0, vec![link.clone()])]), [1; 32]);
     let path = app.editor.active().unwrap().path.clone().unwrap();
     // 单击链接，返回是否询问；询问时按 `never` 勾选「不再询问」，再按第 `button` 个按钮。
     let follow = |app: &mut App, never: bool, button: usize| {
@@ -442,7 +443,15 @@ fn opening_a_pdf_url_asks_until_the_document_is_trusted() {
     assert!(follow(&mut app, true, 0));
     assert!(!follow(&mut app, false, 0));
     let saved = winc_config::State::parse(&app.state.to_json());
-    assert!(saved.place_of(&path).unwrap().opens_links);
+    let trust = saved.place_of(&path).unwrap().opens_links;
+    assert_eq!(trust, Some(LinkTrust::Content([1; 32])));
+
+    // 同一路径换成内容不同的文件后重新询问，换回后不询问。
+    let links = || HashMap::from([(0, vec![link.clone()])]);
+    (app.preview.pdf).fill_links_for_test(links(), [2; 32]);
+    assert!(follow(&mut app, false, 1));
+    (app.preview.pdf).fill_links_for_test(links(), [1; 32]);
+    assert!(!follow(&mut app, false, 0));
     assert_eq!(app.config.pdf_confirm_links, None);
 
     app.settings_toggle(Setting::PdfConfirmLinks);

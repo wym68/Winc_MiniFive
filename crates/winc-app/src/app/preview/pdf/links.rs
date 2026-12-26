@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use cpui_render::Rect;
+use winc_config::LinkTrust;
 use winc_editor::Unsupported;
 use winc_i18n::t;
 use winc_preview::pdf::{Link, LinkTarget};
@@ -19,15 +20,18 @@ use crate::system;
 pub(crate) struct Links {
     /// 有链接的页（从 0 起）和其中的链接。
     pages: HashMap<usize, Vec<Link>>,
+    /// 读出链接的 PDF 内容的 SHA-256。
+    digest: [u8; 32],
     /// 左键按下处的链接和按下的位置；松开时鼠标没有移开才打开。
     pressed: Option<(LinkTarget, (f32, f32))>,
 }
 
 impl Links {
-    /// 由读出的 `pages` 创建。
-    pub(super) fn new(pages: HashMap<usize, Vec<Link>>) -> Links {
+    /// 由内容的 SHA-256 为 `digest` 的 PDF 中读出的 `pages` 创建。
+    pub(super) fn new(pages: HashMap<usize, Vec<Link>>, digest: [u8; 32]) -> Links {
         Links {
             pages,
+            digest,
             pressed: None,
         }
     }
@@ -104,9 +108,14 @@ impl App {
     /// 就不能打开时不询问。
     fn ask_pdf_url(&mut self, url: String) {
         let path = self.editor.active().and_then(|doc| doc.path.clone());
+        // LaTeX 分栏中的 PDF 每次编译后内容都不同，按源文件记；其他 PDF 按内容记。
+        let trust = match self.latex_pdf() {
+            Some(_) => LinkTrust::Always,
+            None => LinkTrust::Content(self.preview.pdf.links.digest),
+        };
         let trusted = (path.as_ref())
             .and_then(|path| self.state.place_of(path))
-            .is_some_and(|place| place.opens_links);
+            .is_some_and(|place| place.opens_links == Some(trust));
         if trusted || self.config.pdf_confirm_links == Some(false) || !system::openable_url(&url) {
             self.open_pdf_url(&url, None);
             return;
@@ -119,16 +128,20 @@ impl App {
         let detail = url.clone();
         let message = t!("preview-pdf-link-confirm");
         self.show_alert(message, &detail, buttons, never, move |index, never| {
-            let trusted = path.clone().filter(|_| never);
+            let trusted = path.clone().filter(|_| never).map(|path| (path, trust));
             (index == 0).then(|| UserEvent::OpenPdfLink(url.clone(), trusted))
         });
     }
 
     /// 打开 PDF 中的网址 `url`；`trusted` 为以后不再询问的文档。
-    pub(in crate::app) fn open_pdf_url(&mut self, url: &str, trusted: Option<PathBuf>) {
-        if let Some(path) = trusted {
+    pub(in crate::app) fn open_pdf_url(
+        &mut self,
+        url: &str,
+        trusted: Option<(PathBuf, LinkTrust)>,
+    ) {
+        if let Some((path, trust)) = trusted {
             self.update_state(move |state| {
-                state.set_place(&path, |place| place.opens_links = true);
+                state.set_place(&path, |place| place.opens_links = Some(trust));
             });
         }
         if let Err(e) = system::open_url(url) {
@@ -178,7 +191,11 @@ impl App {
 #[cfg(test)]
 impl super::PdfPreview {
     /// 测试中直接填入各页的链接。
-    pub(crate) fn fill_links_for_test(&mut self, pages: HashMap<usize, Vec<Link>>) {
-        self.links = Links::new(pages);
+    pub(crate) fn fill_links_for_test(
+        &mut self,
+        pages: HashMap<usize, Vec<Link>>,
+        digest: [u8; 32],
+    ) {
+        self.links = Links::new(pages, digest);
     }
 }

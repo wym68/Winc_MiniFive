@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
 use cpui_render::Rect;
+use sha2::{Digest, Sha256};
 use winc_config::PdfZoom;
 use winc_editor::{DocumentId, Unsupported};
 use winc_preview::image::Pixels;
@@ -194,7 +195,12 @@ fn open_document(
     };
     let read = move |bytes: &[u8]| {
         send(Done::Outline(generation, winc_preview::pdf::outline(bytes)));
-        send(Done::Links(generation, winc_preview::pdf::links(bytes)));
+        let links = winc_preview::pdf::links(bytes);
+        let digest = match links.is_empty() {
+            true => [0; 32],
+            false => Sha256::digest(bytes).into(),
+        };
+        send(Done::Links(generation, links, digest));
     };
     let remote = winc_backend::is_remote(path);
     if remote || cfg!(windows) {
@@ -286,8 +292,8 @@ enum Done {
     ),
     /// 读出的目录（书签）；没有目录、读不出来时为空。
     Outline(u64, Vec<OutlineItem>),
-    /// 读出的各页的链接。
-    Links(u64, HashMap<usize, Vec<Link>>),
+    /// 读出的各页的链接，以及 PDF 内容的 SHA-256；没有链接时为 0。
+    Links(u64, HashMap<usize, Vec<Link>>, [u8; 32]),
     /// 读出的一批页的文字，或失败的原因。
     Text(u64, Range<usize>, Result<Vec<PageText>, String>),
 }
@@ -918,8 +924,8 @@ impl App {
                     self.outline_source_changed();
                     changed = true;
                 }
-                Done::Links(generation, links) if generation == pdf.generation => {
-                    pdf.links = Links::new(links);
+                Done::Links(generation, links, digest) if generation == pdf.generation => {
+                    pdf.links = Links::new(links, digest);
                 }
                 Done::Rendered(generation, page, width, thumb, dark, pixels)
                     if generation == pdf.generation && dark == pdf.dark_theme =>
