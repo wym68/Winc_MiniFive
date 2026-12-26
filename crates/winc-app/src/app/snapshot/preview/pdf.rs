@@ -216,7 +216,10 @@ fn text_dragged_over_in_a_pdf_is_copied() {
     app.on_mouse_move(from.0, from.1);
     app.on_mouse_down(MouseButton::Left);
     app.on_mouse_move(to.0, to.1);
+    // PRIMARY 选区在绘制之后写入：松开后鼠标不再移动时也要重绘。
+    app.frame.dirty = false;
     app.on_mouse_up(MouseButton::Left);
+    assert!(app.frame.dirty);
     assert!(app.run_action(Action::Copy));
     assert_eq!(app.clipboard_text().as_deref(), Some("efgh\n天地"));
 

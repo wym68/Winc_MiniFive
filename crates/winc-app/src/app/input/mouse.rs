@@ -170,6 +170,10 @@ impl App {
         if button == MouseButton::Left {
             self.release_pdf_link();
         }
+        // 选中的文字在绘制之后写入 PRIMARY 选区（见 `share_primary_selection`）。
+        if matches!(self.pointer.drag, Drag::PdfText) {
+            self.request_redraw();
+        }
         // 拖动文字时放下的位置按拖动状态计算，在结束拖动之前取得；文档在拖动期间改变时不放下。
         self.end_stale_text_drag();
         let (text_drag, dropped) = (self.pointer.drag, self.text_drop());
