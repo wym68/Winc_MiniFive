@@ -71,3 +71,27 @@ fn wrapped_lines_are_joined_and_real_line_breaks_are_kept() {
     assert_eq!(page.offset_at(0.9, 17.0 / 200.0), 12);
     assert!(PageText::parse(&output, &[size, size]).is_none());
 }
+
+/// 点在很短的一行右侧时取这一行，即使上方另一块中较长的行离得更近；不因此取旁边一栏的行。
+#[test]
+fn a_point_beside_a_short_line_stays_on_that_line() {
+    let blocks = [
+        [
+            line(0.0, 0.0, &[(40.0, "main{")]),
+            line(20.0, 12.0, &[(40.0, "body;")]),
+        ]
+        .concat(),
+        line(0.0, 24.0, &[(5.0, "}")]),
+        line(70.0, 48.0, &[(30.0, "other")]),
+    ];
+    let blocks = blocks.map(|b| format!("<block>\n{b}</block>\n")).concat();
+    let output = format!("<page width=\"100\" height=\"200\">\n{blocks}</page>\n");
+    let size = PageSize {
+        width: 100.0,
+        height: 200.0,
+    };
+    let page = &PageText::parse(&output, &[size]).unwrap()[0];
+    let end = page.text().find('}').unwrap() + 1;
+    assert_eq!(page.offset_at(0.15, 29.0 / 200.0), end);
+    assert_eq!(page.offset_at(0.15, 53.0 / 200.0), end);
+}

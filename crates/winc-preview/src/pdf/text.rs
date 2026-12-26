@@ -360,7 +360,8 @@ impl PageText {
 
     /// 离点 (`x`, `y`)（占页宽、页高的比例）最近的字符间位置；没有文字时为 0。
     ///
-    /// 先取最近的块，再取其中的行：点在短行右侧时取这一行，不取更近的上一行或旁边的一栏。
+    /// 先取最近的块，再取其中的行：点在短行右侧时取这一行，不取更近的上一行或旁边的一栏。代码中
+    /// 没有缩进的末行等短行可以单独成块：同一栏中有与点等高的块时，取该块而不取最近的块。
     pub fn offset_at(&self, x: f32, y: f32) -> usize {
         let square = |area: &Area| {
             let (dx, dy) = area.distance(x, y);
@@ -368,9 +369,15 @@ impl PageText {
         };
         let near = |a: f32, b: f32| a.total_cmp(&b);
         let block = (self.blocks.iter()).min_by(|a, b| near(square(&a.0), square(&b.0)));
-        let Some((_, lines)) = block else {
+        let Some(nearest) = block else {
             return 0;
         };
+        let level = (self.blocks.iter()).filter(|(area, _)| {
+            let same_column = area.left < nearest.0.right && nearest.0.left < area.right;
+            same_column && area.distance(x, y).1 == 0.0
+        });
+        let level = level.min_by(|a, b| near(square(&a.0), square(&b.0)));
+        let (_, lines) = level.unwrap_or(nearest);
         let line = self.lines[lines.clone()].iter().min_by(|a, b| {
             let key = |area: &Area| {
                 let (dx, dy) = area.distance(x, y);
