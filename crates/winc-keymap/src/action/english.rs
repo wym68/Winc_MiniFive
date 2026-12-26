@@ -262,6 +262,7 @@ impl Action {
             FocusSidebar => "Focus Sidebar",
             ShowFiles => "Show Explorer",
             ShowOutline => "Show or Hide Outline",
+            FocusPdfOutline => "Go to PDF Outline",
             ToggleProblems => "Show or Hide Problems",
             OpenInBrowser => "Open in Browser",
             IncreaseFontSize => "Increase Font Size",

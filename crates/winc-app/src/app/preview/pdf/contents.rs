@@ -270,6 +270,20 @@ impl App {
         self.request_redraw();
     }
 
+    /// 显示左栏、切换到目录并聚焦；左栏放不下时说明原因。
+    pub(in crate::app) fn focus_pdf_outline(&mut self) {
+        if !self.preview.pdf.strip_fits() {
+            self.flash(winc_i18n::t!("preview-pdf-strip-no-room"));
+            return;
+        }
+        if self.state.pdf_thumbnails_hidden {
+            self.toggle_pdf_thumbnails();
+        }
+        self.show_pdf_outline(true);
+        self.set_focus(Focus::PdfContents);
+        self.request_redraw();
+    }
+
     /// 正文滚动到第 `i` 个条目指向的位置；没有目标页时不动。
     fn jump_to_pdf_contents(&mut self, i: usize) {
         let contents = &self.preview.pdf.contents;

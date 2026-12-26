@@ -146,6 +146,7 @@ preview-pdf-strip-pages = Pages
 preview-pdf-strip-outline = Outline
 preview-pdf-strip-search = Search outline
 preview-pdf-strip-no-match = No matching entries
+preview-pdf-strip-no-room = The outline is hidden for one-page PDFs and narrow previews
 preview-picture-zoom = Image zoom { $zoom }%
 preview-gif-play = Play GIF
 preview-gif-pause = Pause GIF

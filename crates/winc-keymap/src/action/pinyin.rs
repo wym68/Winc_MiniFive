@@ -291,6 +291,7 @@ impl Action {
             FocusSidebar => "jujiaodaocelan jjdcl",
             ShowFiles => "xianshihuoyincangwenjian xshycwj",
             ShowOutline => "xianshihuoyincangdagang xshycdg",
+            FocusPdfOutline => "zhuandaopdfmulu zdpdfml",
             ToggleProblems => "xianshihuoyincangwentimianban xshycwtmb",
             OpenInBrowser => "zailiulanqizhongdakai zllqzdk",
             IncreaseFontSize => "fangdazihao fdzh",

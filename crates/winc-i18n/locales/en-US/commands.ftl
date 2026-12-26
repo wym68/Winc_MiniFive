@@ -261,6 +261,7 @@ cmd-toggle-sidebar = Show or Hide Sidebar
 cmd-focus-sidebar = Focus Sidebar
 cmd-show-files = Show or Hide Files
 cmd-show-outline = Show or Hide Outline
+cmd-focus-pdf-outline = Go to PDF Outline
 cmd-toggle-problems = Show or Hide Problems
 cmd-open-in-browser = Open in Browser
 cmd-increase-font-size = Increase Font Size

@@ -149,4 +149,16 @@ fn searching_the_outline_jumps_and_keeps_collapsed_entries() {
     assert_eq!(listed(&app), (collapsed, Some("Methods")));
     press(&mut app, NamedKey::Escape);
     assert_eq!(app.focus, Focus::Editor);
+
+    // 命令显示左栏、切换到目录并聚焦；隐藏左栏时焦点回到编辑区。
+    app.update_state(|state| {
+        state.pdf_strip_outline = false;
+        state.pdf_thumbnails_hidden = true;
+    });
+    assert!(app.run_action(Action::FocusPdfOutline));
+    assert_eq!(app.focus, Focus::PdfContents);
+    assert!(app.pdf_contents_shown());
+    app.toggle_pdf_thumbnails();
+    app.settle_focus();
+    assert_eq!(app.focus, Focus::Editor);
 }

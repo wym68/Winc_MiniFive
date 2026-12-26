@@ -236,6 +236,7 @@ impl Action {
             | FocusSidebar
             | ShowFiles
             | ShowOutline
+            | FocusPdfOutline
             | ToggleProblems
             | OpenInBrowser
             | IncreaseFontSize

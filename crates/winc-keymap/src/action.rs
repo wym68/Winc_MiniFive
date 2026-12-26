@@ -359,6 +359,8 @@ pub enum Action {
     FocusSidebar,
     ShowFiles,
     ShowOutline,
+    /// 在 PDF 预览的左栏中显示目录并聚焦。
+    FocusPdfOutline,
     /// 显示或隐藏问题面板。
     ToggleProblems,
     /// 在浏览器中打开当前网页文件。

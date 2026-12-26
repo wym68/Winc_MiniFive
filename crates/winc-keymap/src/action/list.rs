@@ -263,6 +263,7 @@ pub const ACTIONS: &[Action] = {
         FocusSidebar,
         ShowFiles,
         ShowOutline,
+        FocusPdfOutline,
         ToggleProblems,
         OpenInBrowser,
         IncreaseFontSize,

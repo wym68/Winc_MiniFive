@@ -802,6 +802,7 @@ impl App {
             ShowCommit => self.show_commit(),
             GitFocusChanges => self.focus_commit_list(),
             ShowOutline => self.show_outline(),
+            FocusPdfOutline => self.focus_pdf_outline(),
             ToggleProblems => self.click_problems_button(),
             OpenInBrowser => self.open_in_browser(),
             ToggleTerminal => self.toggle_terminal(),
@@ -954,6 +955,7 @@ impl App {
                 return matches!(self.focus, Focus::Editor | Focus::Picker)
                     && self.diff_source_path().is_some();
             }
+            Action::FocusPdfOutline => return self.pdf_active(),
             Action::GitFocusChanges if self.git.root.is_none() => return false,
             Action::ToggleProblems if !self.lsp_problems_enabled() => return false,
             Action::RunConfiguration

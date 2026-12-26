@@ -146,6 +146,7 @@ preview-pdf-strip-pages = 缩略图
 preview-pdf-strip-outline = 目录
 preview-pdf-strip-search = 搜索目录
 preview-pdf-strip-no-match = 没有匹配的条目
+preview-pdf-strip-no-room = PDF 只有一页或预览区域过窄，不显示目录
 preview-picture-zoom = 图片缩放 { $zoom }%
 preview-gif-play = 播放 GIF
 preview-gif-pause = 暂停 GIF
