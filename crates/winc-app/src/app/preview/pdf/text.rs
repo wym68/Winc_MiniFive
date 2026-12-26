@@ -13,6 +13,7 @@ use winc_preview::pdf::{Area, PageText, TextSource};
 use winit::keyboard::{Key, NamedKey};
 
 use super::PdfPreview;
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 use crate::app::selected::Picked;
 use crate::app::{App, Drag, Focus};
 
@@ -354,6 +355,7 @@ impl App {
     }
 
     /// PDF 中选区的标识；没有选中文字，或文字还没有读出时为 [`Picked::Nothing`]。
+    #[cfg(any(target_os = "macos", target_os = "linux", test))]
     pub(in crate::app) fn picked_pdf(&self) -> Picked {
         let pdf = &self.preview.pdf;
         let range = pdf.text.range().filter(|&range| pdf.text.is_read(range));
