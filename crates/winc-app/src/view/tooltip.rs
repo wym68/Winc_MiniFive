@@ -360,6 +360,7 @@ fn link_tip(app: &App) -> Option<(Rect, String)> {
                 _ => (*rect, text),
             }
         }
+        Hover::PdfLink(page, link) => app.pdf_link_tip(page, link)?,
         Hover::MarkdownImage(i) => {
             let (rect, title) = app.hits.markdown_image_titles.get(i)?;
             (*rect, title.to_string())

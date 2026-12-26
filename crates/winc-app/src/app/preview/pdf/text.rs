@@ -20,7 +20,7 @@ use crate::app::{App, Drag, Focus};
 const BATCH: usize = 50;
 
 /// 按下后移动超过该距离（逻辑像素）才算拖动。
-const DRAG_SLOP: f32 = 4.0;
+pub(super) const DRAG_SLOP: f32 = 4.0;
 
 /// 文字中的位置：页（从 0 起）和页内的字符偏移。
 pub(crate) type At = (usize, usize);
@@ -237,6 +237,7 @@ impl App {
     pub(in crate::app) fn press_pdf_text(&mut self, x: f32, y: f32, count: u8) {
         self.set_focus(Focus::Editor);
         let shift = self.pointer.modifiers.shift_key();
+        self.press_pdf_link(x, y, count == 1 && !shift);
         let at = self.preview.pdf.text_at(x, y);
         let text = &mut self.preview.pdf.text;
         text.focused = true;

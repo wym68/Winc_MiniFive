@@ -321,6 +321,7 @@ impl App {
                     crate::app::DiffTarget::Sticky(..) | crate::app::DiffTarget::ImageZoom
                 )
                 | Hover::MarkdownLink(_)
+                | Hover::PdfLink(..)
                 | Hover::MarkdownInsert(..)
                 | Hover::MarkdownToc(
                     crate::app::preview::markdown::TocTarget::Heading(_)

@@ -1,10 +1,12 @@
-//! PDF 预览的测试：翻页、缩放、查找和位置的记录。
+//! PDF 预览的测试：翻页、缩放、查找、链接和位置的记录。
 
-use winc_preview::pdf::{OutlineItem, PageSize, PageText};
+use std::collections::HashMap;
+
+use winc_preview::pdf::{Area, Link, LinkTarget, OutlineItem, PageSize, PageText};
 use winit::keyboard::NamedKey;
 
 use super::*;
-use crate::app::preview::pdf::{ContentsTarget, page_rects};
+use crate::app::preview::pdf::{ContentsTarget, Place, page_rects};
 use winc_keymap::Action;
 
 /// 预览中的 PDF 可以被其他程序改写，例如 LaTeX、Typst 重新编译：预览不占用文件，改写后按新的
@@ -282,4 +284,58 @@ fn the_find_bar_searches_the_pages_of_a_pdf() {
     fill_text(&mut app, &[&[], &["a needle"], &[], &[]]);
     app.advance_search();
     assert_eq!(app.pdf_find_count().unwrap().0, 1);
+}
+
+/// 单击链接跳到所指的页，后退回到原来的位置，前进回到离开时读到的位置；从链接上开始拖动选字时
+/// 不跳转。
+#[test]
+fn clicking_a_pdf_link_jumps_and_going_back_returns() {
+    let mut app = contents_app("pdf-links");
+    fill_text(&mut app, &[&["abcdefgh"], &[], &[], &[]]);
+    let link = Link {
+        area: Area {
+            left: 0.0,
+            top: 0.0,
+            right: 0.9,
+            bottom: 0.3,
+        },
+        target: LinkTarget::Page(2, Some(0.5)),
+    };
+    (app.preview.pdf).fill_links_for_test(HashMap::from([(0, vec![link])]));
+    app.scroll_pdf(-30.0);
+    paint(&mut app);
+    app.track_navigation();
+    let start = app.pdf_reading().unwrap();
+
+    let (from, to) = (
+        on_page(&app, 0, 100.0, 110.0),
+        on_page(&app, 0, 400.0, 110.0),
+    );
+    app.on_mouse_move(from.0, from.1);
+    assert_eq!(app.pointer.hover, Hover::PdfLink(0, 0));
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_move(to.0, to.1);
+    app.on_mouse_up(MouseButton::Left);
+    assert_eq!(app.pdf_reading(), Some(start));
+    assert!(app.pdf_selected_text().is_some());
+
+    let at = on_page(&app, 0, 500.0, 60.0);
+    click(&mut app, at);
+    paint(&mut app);
+    let jumped = app.pdf_reading().unwrap();
+    assert!(
+        jumped.0 == 2 && (0.4..0.5).contains(&jumped.1),
+        "{jumped:?}"
+    );
+
+    app.scroll_pdf(-50.0);
+    paint(&mut app);
+    let left = app.pdf_reading().unwrap();
+    let near = |a: Place, b: Place| a.0 == b.0 && (a.1 - b.1).abs() < 1e-3;
+    app.navigate_history(false);
+    paint(&mut app);
+    assert!(near(app.pdf_reading().unwrap(), start));
+    app.navigate_history(true);
+    paint(&mut app);
+    assert!(near(app.pdf_reading().unwrap(), left));
 }

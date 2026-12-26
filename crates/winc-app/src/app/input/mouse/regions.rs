@@ -485,11 +485,14 @@ impl App {
             && !self.over_result_overflow_row(y)
     }
 
-    /// PDF 预览中 (`x`, `y`) 处的目标：左栏、回到源码、选字；不在其中时为 `None`。
+    /// PDF 预览中 (`x`, `y`) 处的目标：左栏、回到源码、选字和链接；不在其中时为 `None`。
     pub(super) fn pdf_target(&self, x: f32, y: f32) -> Option<Target> {
         self.pdf_strip_target(x, y)
             .or_else(|| self.on_pdf_source(x, y).then_some(Target::LatexSource))
-            .or_else(|| self.on_pdf_text(x, y).then_some(Target::PdfText))
+            .or_else(|| {
+                let shown = self.on_pdf_text(x, y) || self.pdf_link_at(x, y).is_some();
+                shown.then_some(Target::PdfText)
+            })
     }
 
     /// 按下 `target` 后，分栏时键盘是否作用于 PDF：点在 PDF 或它的左栏上时为真，点在工具栏、滚动条

@@ -16,18 +16,20 @@ use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use cpui_render::Rect;
 use winc_editor::{DocumentId, Unsupported};
 use winc_preview::image::Pixels;
-use winc_preview::pdf::{Document, OutlineItem, PageSize, PageText, TextSource};
+use winc_preview::pdf::{Document, Link, OutlineItem, PageSize, PageText, TextSource};
 use winit::keyboard::{Key, NamedKey};
 
 use crate::app::animation::{Clock, PDF_MOTION};
 use crate::app::{App, UserEvent};
 
 mod contents;
+mod links;
 mod search;
 mod text;
 mod tools;
 
 pub use contents::{Contents, ContentsTarget};
+pub(crate) use links::Links;
 pub(crate) use search::PdfSearch;
 pub(crate) use text::{At, Text};
 
@@ -151,26 +153,32 @@ impl PagedDocument {
     }
 }
 
-/// 在渲染线程上打开 PDF 或 PPTX 文件 `path`，目录读出后传入 `outline`。
+/// 在渲染线程上打开 PDF 或 PPTX 文件 `path`，读出的目录和链接标上打开的序号 `generation` 后传入
+/// `send`。
 ///
-/// 远端主机上的文件只读一次（[`winc_preview::pdf::read`]），文档和目录共用；读取失败时目录为空。
+/// 远端主机上的文件只读一次（[`winc_preview::pdf::read`]），文档、目录和链接共用；读取失败时目录为空。
 /// Windows 上本机的文件同样读进内存再打开：按路径打开时系统占用文件，预览期间 LaTeX、Typst
 /// 无法重新生成它。读不进内存（超过大小上限等）时仍按路径打开，打不开的原因由系统给出。
 fn open_document(
     path: &Path,
     is_pptx: bool,
     glyphs: Arc<dyn winc_preview::svg::Glyphs>,
-    outline: impl FnOnce(Vec<OutlineItem>) + Send + 'static,
+    generation: u64,
+    send: impl Fn(Done) + Send + 'static,
 ) -> Result<PagedDocument, String> {
     if is_pptx {
         let deck = winc_preview::pptx::Deck::open(path, glyphs)?;
-        outline(deck.outline());
+        send(Done::Outline(generation, deck.outline()));
         return Ok(PagedDocument::Pptx(Box::new(deck)));
     }
     let spawn = |task: Box<dyn FnOnce() + Send>| {
         let _ = (std::thread::Builder::new())
             .name("winc-pdf-outline".to_owned())
             .spawn(task);
+    };
+    let read = move |bytes: &[u8]| {
+        send(Done::Outline(generation, winc_preview::pdf::outline(bytes)));
+        send(Done::Links(generation, winc_preview::pdf::links(bytes)));
     };
     let remote = winc_backend::is_remote(path);
     if remote || cfg!(windows) {
@@ -179,13 +187,11 @@ fn open_document(
                 // 转为 `Arc<[u8]>` 会复制一份。
                 let bytes = Arc::new(bytes);
                 let shared = Arc::clone(&bytes);
-                spawn(Box::new(move || {
-                    outline(winc_preview::pdf::outline(&shared))
-                }));
+                spawn(Box::new(move || read(&shared)));
                 return Document::from_bytes(&bytes).map(PagedDocument::Pdf);
             }
             Err(reason) if remote => {
-                outline(Vec::new());
+                read(&[]);
                 return Err(reason);
             }
             Err(_) => {}
@@ -193,7 +199,7 @@ fn open_document(
     }
     let file = path.to_owned();
     spawn(Box::new(move || {
-        outline(winc_preview::pdf::read_outline(&file))
+        read(&winc_backend::fs::read(&file).unwrap_or_default());
     }));
     Document::open(path).map(PagedDocument::Pdf)
 }
@@ -264,6 +270,8 @@ enum Done {
     ),
     /// 读出的目录（书签）；没有目录、读不出来时为空。
     Outline(u64, Vec<OutlineItem>),
+    /// 读出的各页的链接。
+    Links(u64, HashMap<usize, Vec<Link>>),
     /// 读出的一批页的文字，或失败的原因。
     Text(u64, Range<usize>, Result<Vec<PageText>, String>),
 }
@@ -341,6 +349,8 @@ pub(crate) struct PdfPreview {
     pub contents: Contents,
     /// 各页的文字和选区。
     pub(crate) text: Text,
+    /// 各页的链接。
+    pub(crate) links: Links,
     /// 查找条在各页文字中的查找。
     pub(crate) search: PdfSearch,
     /// 上一帧正文左侧为左栏留出的宽度（逻辑像素），见 [`PdfPreview::reserve_strip`]。
@@ -395,6 +405,7 @@ impl Default for PdfPreview {
             current: 0,
             contents: Contents::default(),
             text: Text::default(),
+            links: Links::default(),
             search: PdfSearch::default(),
             strip_reserved: 0.0,
             tools: tools::Tools::default(),
@@ -489,6 +500,7 @@ impl PdfPreview {
         self.current = 0;
         self.contents = Contents::default();
         self.text = Text::default();
+        self.links = Links::default();
         self.search = PdfSearch::default();
         self.tools = tools::Tools::default();
     }
@@ -504,6 +516,7 @@ impl PdfPreview {
             .clear();
         self.failed.clear();
         self.text.clear();
+        self.links = Links::default();
         if matches!(self.pages, Some(Err(_))) {
             self.pages = None;
         }
@@ -728,13 +741,10 @@ impl App {
                 let _ = proxy.send_event(UserEvent::ImageReady);
             }
         };
-        let (outline_sender, outline_notify) = (pdf.sender.clone(), notify.clone());
-        let outline = move |items| {
-            if outline_sender
-                .send(Done::Outline(generation, items))
-                .is_ok()
-            {
-                outline_notify();
+        let (contents_sender, contents_notify) = (pdf.sender.clone(), notify.clone());
+        let contents = move |done| {
+            if contents_sender.send(done).is_ok() {
+                contents_notify();
             }
         };
         let glyphs = super::images::system_glyphs();
@@ -742,7 +752,7 @@ impl App {
         let spawned = std::thread::Builder::new()
             .name("winc-pdf".to_owned())
             .spawn(move || {
-                let document = match open_document(&path, is_pptx, glyphs, outline) {
+                let document = match open_document(&path, is_pptx, glyphs, generation, contents) {
                     Ok(document) => document,
                     Err(reason) => {
                         let _ = sender.send(Done::Opened(generation, Err(reason)));
@@ -843,6 +853,9 @@ impl App {
                     pdf.outline = Some(Arc::from(items));
                     self.outline_source_changed();
                     changed = true;
+                }
+                Done::Links(generation, links) if generation == pdf.generation => {
+                    pdf.links = Links::new(links);
                 }
                 Done::Rendered(generation, page, width, thumb, dark, pixels)
                     if generation == pdf.generation && dark == pdf.dark_theme =>

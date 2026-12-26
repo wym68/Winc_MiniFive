@@ -358,7 +358,9 @@ impl App {
             Target::PdfContents(target) => Hover::PdfContents(target),
             Target::LatexStatus => Hover::LatexStatus,
             Target::LatexProblem(line) => Hover::LatexProblem(line),
-            Target::LatexSource | Target::PdfText => Hover::None,
+            Target::PdfText => (self.pdf_link_at(x, y))
+                .map_or(Hover::None, |(page, link)| Hover::PdfLink(page, link)),
+            Target::LatexSource => Hover::None,
             Target::Tab(index, on_close) => Hover::Tab(index, on_close),
             Target::RulerChange(hunk) => Hover::RulerChange(hunk),
             // 指针从诊断移到诊断卡片上时仍指着该诊断，卡片保持显示。

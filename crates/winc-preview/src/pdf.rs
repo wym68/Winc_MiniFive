@@ -18,7 +18,7 @@ mod objects;
 mod outline;
 mod text;
 pub use links::{Link, LinkTarget, links};
-pub use outline::{OutlineItem, outline, read_outline};
+pub use outline::{OutlineItem, outline};
 pub use text::{Area, PageText};
 
 #[cfg(target_os = "macos")]

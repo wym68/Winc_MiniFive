@@ -6,7 +6,7 @@
 //! 编辑引起的光标移动（粘贴一大段、格式化）不算跳转。
 //!
 //! Markdown 预览中的跳转（链接、标题列表）只滚动，不移动光标，跳转前后的两项各记下预览的阅读
-//! 位置。普通的滚动不添加新项。
+//! 位置。普通的滚动不添加新项。PDF 中点击链接的跳转与此相同，记下的是页和页内位置。
 
 use std::path::{Path, PathBuf};
 
@@ -15,6 +15,7 @@ use winc_editor::DocumentId;
 
 use super::*;
 use crate::app::preview::markdown::shown_area;
+use crate::app::preview::pdf::Place;
 
 /// 最多记录的位置个数（个，取自调参）；超出时丢弃最早的一个。
 const LIMIT: usize = 50;
@@ -35,6 +36,8 @@ struct Spot {
     col: usize,
     /// 预览的阅读位置，即预览顶部对应的原文行号（小数）。只按光标回到该位置时为 `None`。
     view: Option<f32>,
+    /// PDF 预览的阅读位置，只有点击 PDF 中的链接后才有；停在该项时随滚动更新。
+    pdf: Option<Place>,
 }
 
 /// 后退、前进使用的位置历史。
@@ -119,7 +122,8 @@ impl Navigation {
         if !left && (edited || !far) {
             // 光标移动后以光标为准。
             let view = current.view.filter(|_| !moved);
-            self.spots[self.current] = Spot { view, ..here };
+            let pdf = current.pdf.filter(|_| !moved);
+            self.spots[self.current] = Spot { view, pdf, ..here };
             return;
         }
         if left {
@@ -183,6 +187,7 @@ impl App {
             line,
             col,
             view: None,
+            pdf: None,
         };
         let revision = doc.revision;
         self.jumps.navigation.observe(here, revision);
@@ -193,6 +198,7 @@ impl App {
     ///
     /// 只看预览时总是观察。分栏时后退以源代码的光标为准，只有当前项来自预览中的跳转时才观察。
     fn track_reading(&mut self) {
+        self.track_pdf_reading();
         let nav = &self.jumps.navigation;
         let from_preview = (nav.spots.get(nav.current)).is_some_and(|s| s.view.is_some());
         let alone = shown_area(self).is_some_and(|a| a == self.layout.editor);
@@ -222,6 +228,32 @@ impl App {
         };
         nav.push(here);
         nav.reading = None;
+    }
+
+    /// 当前项来自 PDF 中的跳转时，把 PDF 此刻的阅读位置记入该项。
+    fn track_pdf_reading(&mut self) {
+        let nav = &self.jumps.navigation;
+        if (nav.spots.get(nav.current)).is_some_and(|spot| spot.pdf.is_some())
+            && let Some(place) = self.pdf_reading()
+        {
+            let nav = &mut self.jumps.navigation;
+            nav.spots[nav.current].pdf = Some(place);
+        }
+    }
+
+    /// 点击 PDF 中的链接，从位置 `from` 跳到 `to` 之后调用：当前项记下跳转前的位置，其后添加跳到
+    /// 的位置。
+    pub(in crate::app) fn record_pdf_jump(&mut self, from: Place, to: Place) {
+        let nav = &mut self.jumps.navigation;
+        let Some(current) = nav.spots.get_mut(nav.current).filter(|_| from != to) else {
+            return;
+        };
+        current.pdf = Some(from);
+        let here = Spot {
+            pdf: Some(to),
+            ..current.clone()
+        };
+        nav.push(here);
     }
 
     /// 是否有可后退（`forward` 为 `false`）或可前进的历史记录。
@@ -344,6 +376,15 @@ impl App {
                 .position(|d| d.path.as_ref() == Some(path))
         });
 
+        // 跳转只发生在 PDF 中：左侧的源码不动。
+        if let (Some(place), Some(doc)) = (spot.pdf, self.editor.active())
+            && index == self.editor.active
+            && doc.text().pos_to_line_col(doc.selection.head) == (spot.line, spot.col)
+        {
+            self.return_to_pdf(place);
+            return true;
+        }
+
         match (index, &spot.path) {
             (Some(index), _) => self.activate_tab(index),
             (None, Some(path)) if self.may_be_file(path) => self.open_path(path),
@@ -355,7 +396,7 @@ impl App {
         self.set_focus(Focus::Editor);
 
         // 标签还没读（刚重新打开、恢复现场后没去过）时，读好再放回光标（`loading.rs`）。
-        let (line, col, view) = (spot.line, spot.col, spot.view);
+        let (line, col, view, pdf) = (spot.line, spot.col, spot.view, spot.pdf);
         self.when_loaded(move |app| {
             if let Some(doc) = app.editor.active().filter(|d| d.edits_text()) {
                 let pos = doc.text().line_col_to_pos(line, col);
@@ -368,6 +409,9 @@ impl App {
             }
             if let Some(view) = view {
                 app.restore_reading(view);
+            }
+            if let Some(place) = pdf {
+                app.return_to_pdf(place);
             }
         });
         true

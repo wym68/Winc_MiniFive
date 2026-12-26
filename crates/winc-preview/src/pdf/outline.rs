@@ -5,7 +5,6 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 
 use super::objects::{File, Obj};
 
@@ -27,11 +26,6 @@ pub struct OutlineItem {
     pub page: Option<usize>,
     /// 指向页内的哪里：目标位置到页面上沿的距离与页高之比（0 到 1）；只指向整页时为 `None`。
     pub top: Option<f32>,
-}
-
-/// 读出 PDF 文件 `path` 的目录，按出现的顺序排列；读不出来时为空。
-pub fn read_outline(path: &Path) -> Vec<OutlineItem> {
-    winc_backend::fs::read(path).map_or_else(|_| Vec::new(), |bytes| outline(&bytes))
 }
 
 /// 读出 PDF 文件内容 `bytes` 的目录，按出现的顺序排列；读不出来时为空。

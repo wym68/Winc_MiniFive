@@ -142,6 +142,7 @@ preview-pdf-needs-poppler = 安装 poppler-utils 后才能预览 PDF
 preview-pdf-invalid = 不是有效的 PDF 文件
 preview-pdf-text-needs-poppler = 缺少 pdftotext，安装 poppler-utils 后才能选择和查找 PDF 中的文字
 preview-pdf-text-failed = 无法读取 PDF 中的文字
+preview-pdf-link-page = 第 { $page } 页
 preview-pdf-no-text = PDF 中没有可以选择的文字，可能是扫描件
 preview-pdf-text-loading = 正在读取 PDF 中的文字，请稍后再复制
 preview-pdf-zoom = PDF 缩放 { $zoom }%

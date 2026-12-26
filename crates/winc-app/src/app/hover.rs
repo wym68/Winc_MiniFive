@@ -62,6 +62,8 @@ pub enum Hover {
     GifToggle,
     /// PDF 预览右下角工具栏上的按钮。
     PdfTool(crate::app::preview::pdf::PdfTool),
+    /// PDF 页面上的链接，参数为页（从 0 起）和页内的序号。
+    PdfLink(usize, usize),
     /// PDF 预览左栏中的切换按钮、箭头或条目。
     PdfContents(crate::app::preview::pdf::ContentsTarget),
     /// LaTeX 预览右上角的编译状态（有错误时）。
@@ -244,6 +246,7 @@ impl Hover {
                 )
                 | Hover::MarkdownInsert(..)
                 | Hover::MarkdownLink(_)
+                | Hover::PdfLink(..)
                 | Hover::MarkdownLinkText(_)
                 | Hover::MarkdownImage(_)
                 | Hover::TerminalLink(..)
