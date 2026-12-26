@@ -44,6 +44,7 @@ pub use discover::{
     repository_presence, scan_repositories,
 };
 mod history;
+pub use history::LogStream;
 mod hosts;
 pub use hosts::{address_host, remote_host, remote_hosts};
 mod identity;
@@ -56,7 +57,7 @@ mod trust;
 mod worktree;
 
 use parse::*;
-use pathspec::{merge_folders, nul_separated, path_batches};
+use pathspec::{joined_arg, merge_folders, nul_separated, path_batches, slash_path};
 pub use trust::*;
 pub use worktree::*;
 
@@ -1455,123 +1456,6 @@ impl Git {
 /// 字符串是否符合完整或缩写提交号的格式。
 pub fn is_commit_hash(text: &str) -> bool {
     (4..=64).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
-/// 开着的 `git log` 进程，见 [`Git::log_stream`]。
-///
-/// 丢弃时连同 `git` 进程一起结束。
-pub struct LogStream {
-    stream: process::Stream,
-    /// 按提交号找到的提交（[`Git::commit_by_hash`]），在第一批中排在最前面。
-    pinned: Option<Box<Commit>>,
-    /// 排在最前面的提交号；说明同样匹配时 `git log` 会再次输出该提交，读取时跳过。
-    skip: Option<String>,
-    /// 按说明或作者筛选时各提交在提交图中向下的连线；没有时不改写。
-    links: HashMap<String, Box<[Link]>>,
-}
-
-impl LogStream {
-    /// 继续读最多 `max` 个提交；不满 `max` 个说明读完了。
-    ///
-    /// 每一批最多等 `LOG_TIMEOUT`。
-    ///
-    /// # Errors
-    ///
-    /// `git` 报错（还没有提交、分支不存在）、超时或读输出出错时返回原因。读取出错后该日志
-    /// 不能再继续读。
-    pub fn next(&mut self, max: usize) -> Result<Vec<Commit>, String> {
-        let mut commits = self.read(max)?;
-        if let Some(at) = commits
-            .iter()
-            .position(|c| Some(&c.oid) == self.skip.as_ref())
-        {
-            commits.remove(at);
-            self.skip = None;
-            // 本批数量少于 `max` 会被视为已读完，因此再读取一个补足。
-            if commits.len() + 1 == max {
-                commits.extend(self.read(1)?);
-            }
-        }
-        if let Some(pinned) = self.pinned.take() {
-            match commits.iter().position(|c| c.oid == pinned.oid) {
-                Some(at) => {
-                    commits.remove(at);
-                }
-                None => self.skip = Some(pinned.oid.clone()),
-            }
-            commits.insert(0, *pinned);
-        }
-        Ok(commits)
-    }
-
-    /// 取出按提交号找到的提交，不等 `git log` 的输出即可显示。
-    ///
-    /// 取出后 [`LogStream::next`] 不再把它排在第一批的最前面，`git log` 再次输出它时跳过。
-    pub fn take_pinned(&mut self) -> Option<Commit> {
-        let pinned = self.pinned.take()?;
-        self.skip = Some(pinned.oid.clone());
-        Some(*pinned)
-    }
-
-    fn read(&mut self, max: usize) -> Result<Vec<Commit>, String> {
-        let (bytes, _) = self
-            .stream
-            .read_records(0x1e, max, LOG_TIMEOUT)
-            .map_err(|e| match e {
-                process::StreamError::Run(e) => describe(&e),
-                process::StreamError::Exited(stderr) => failure(&stderr),
-            })?;
-        let mut commits = parse_log(&String::from_utf8_lossy(&bytes));
-        for commit in &mut commits {
-            commit.links = self.links.remove(&commit.oid);
-        }
-        Ok(commits)
-    }
-}
-
-/// `path` 相对仓库根目录 `root` 的路径，用 `/` 分隔（`git` 的路径分隔符总是 `/`）。
-///
-/// 各段按原样的字节拼接，不经有损转换：Unix 上文件名可以不是 UTF-8，替换成 U+FFFD 以后指向的
-/// 是另一个（通常不存在的）文件。
-fn slash_path(root: &Path, path: &Path) -> Result<OsString, String> {
-    // 远端主机上的仓库：按远端的原始字节计算，虚拟路径中为本机所做的换算不能传给远端的 `git`。
-    if let (Some(root), Some(path)) = (winc_backend::locate(root), winc_backend::locate(path)) {
-        let relative = path
-            .relative_to(&root)
-            .ok_or_else(|| winc_i18n::t!("git-file-outside-repository"))?;
-        #[cfg(unix)]
-        return Ok(std::os::unix::ffi::OsStringExt::from_vec(relative.to_vec()));
-        // Windows 的字符串无法表示不是有效 UTF-8 的文件名，这样的文件在远端的 `git` 中找不到。
-        #[cfg(not(unix))]
-        return Ok(String::from_utf8_lossy(relative).into_owned().into());
-    }
-    let relative = path
-        .strip_prefix(root)
-        .map_err(|_| winc_i18n::t!("git-file-outside-repository"))?;
-    Ok(slashed(relative))
-}
-
-/// 把相对路径 `relative` 的各段用 `/` 连接。
-///
-/// Windows 上的路径以 `\` 分隔，发行版内的 `git` 把 `\` 当作文件名中的普通字符，
-/// `src\main.rs` 匹配不到 `src/main.rs`。
-fn slashed(relative: &Path) -> OsString {
-    let mut out = OsString::new();
-    for (i, part) in relative.components().enumerate() {
-        if i > 0 {
-            out.push("/");
-        }
-        out.push(part.as_os_str());
-    }
-    out
-}
-
-/// 把 `parts` 依次接成一个参数，路径部分保持原样的字节（见 [`slash_path`]）。
-fn joined_arg(parts: &[&OsStr]) -> OsString {
-    parts.iter().fold(OsString::new(), |mut out, part| {
-        out.push(part);
-        out
-    })
 }
 
 /// 会访问网络、需要代理的 `git` 子命令。

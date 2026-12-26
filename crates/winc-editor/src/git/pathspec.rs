@@ -1,10 +1,9 @@
-//! 作用于一组文件的 `git` 命令的路径参数：按字面匹配，过长时分批或由标准输入传入。
+//! 作用于一组文件的 `git` 命令的路径参数：换算为相对仓库的路径，按字面匹配，
+//! 过长时分批或由标准输入传入。
 
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-
-use super::slash_path;
 
 /// 一次 `git` 调用中路径参数的总长度上限（字节）。
 ///
@@ -97,4 +96,49 @@ pub(super) fn nul_separated(specs: &[OsString]) -> Vec<u8> {
         bytes.push(0);
     }
     bytes
+}
+
+/// `path` 相对仓库根目录 `root` 的路径，用 `/` 分隔（`git` 的路径分隔符总是 `/`）。
+///
+/// 各段按原样的字节拼接，不经有损转换：Unix 上文件名可以不是 UTF-8，替换成 U+FFFD 以后指向的
+/// 是另一个（通常不存在的）文件。
+pub(super) fn slash_path(root: &Path, path: &Path) -> Result<OsString, String> {
+    // 远端主机上的仓库：按远端的原始字节计算，虚拟路径中为本机所做的换算不能传给远端的 `git`。
+    if let (Some(root), Some(path)) = (winc_backend::locate(root), winc_backend::locate(path)) {
+        let relative = path
+            .relative_to(&root)
+            .ok_or_else(|| winc_i18n::t!("git-file-outside-repository"))?;
+        #[cfg(unix)]
+        return Ok(std::os::unix::ffi::OsStringExt::from_vec(relative.to_vec()));
+        // Windows 的字符串无法表示不是有效 UTF-8 的文件名，这样的文件在远端的 `git` 中找不到。
+        #[cfg(not(unix))]
+        return Ok(String::from_utf8_lossy(relative).into_owned().into());
+    }
+    let relative = path
+        .strip_prefix(root)
+        .map_err(|_| winc_i18n::t!("git-file-outside-repository"))?;
+    Ok(slashed(relative))
+}
+
+/// 把相对路径 `relative` 的各段用 `/` 连接。
+///
+/// Windows 上的路径以 `\` 分隔，发行版内的 `git` 把 `\` 当作文件名中的普通字符，
+/// `src\main.rs` 匹配不到 `src/main.rs`。
+fn slashed(relative: &Path) -> OsString {
+    let mut out = OsString::new();
+    for (i, part) in relative.components().enumerate() {
+        if i > 0 {
+            out.push("/");
+        }
+        out.push(part.as_os_str());
+    }
+    out
+}
+
+/// 把 `parts` 依次接成一个参数，路径部分保持原样的字节（见 [`slash_path`]）。
+pub(super) fn joined_arg(parts: &[&OsStr]) -> OsString {
+    parts.iter().fold(OsString::new(), |mut out, part| {
+        out.push(part);
+        out
+    })
 }

@@ -11,6 +11,78 @@ const GRAPH_LIMIT: usize = 50_000;
 /// 远端仓库的 [`GRAPH_LIMIT`]：遍历结果经连接传回，上限时每次筛选约 0.9 MB。
 const REMOTE_GRAPH_LIMIT: usize = 10_000;
 
+/// 开着的 `git log` 进程，见 [`Git::log_stream`]。
+///
+/// 丢弃时连同 `git` 进程一起结束。
+pub struct LogStream {
+    stream: process::Stream,
+    /// 按提交号找到的提交（[`Git::commit_by_hash`]），在第一批中排在最前面。
+    pinned: Option<Box<Commit>>,
+    /// 排在最前面的提交号；说明同样匹配时 `git log` 会再次输出该提交，读取时跳过。
+    skip: Option<String>,
+    /// 按说明或作者筛选时各提交在提交图中向下的连线；没有时不改写。
+    links: HashMap<String, Box<[Link]>>,
+}
+
+impl LogStream {
+    /// 继续读最多 `max` 个提交；不满 `max` 个说明读完了。
+    ///
+    /// 每一批最多等 `LOG_TIMEOUT`。
+    ///
+    /// # Errors
+    ///
+    /// `git` 报错（还没有提交、分支不存在）、超时或读输出出错时返回原因。读取出错后该日志
+    /// 不能再继续读。
+    pub fn next(&mut self, max: usize) -> Result<Vec<Commit>, String> {
+        let mut commits = self.read(max)?;
+        if let Some(at) = commits
+            .iter()
+            .position(|c| Some(&c.oid) == self.skip.as_ref())
+        {
+            commits.remove(at);
+            self.skip = None;
+            // 本批数量少于 `max` 会被视为已读完，因此再读取一个补足。
+            if commits.len() + 1 == max {
+                commits.extend(self.read(1)?);
+            }
+        }
+        if let Some(pinned) = self.pinned.take() {
+            match commits.iter().position(|c| c.oid == pinned.oid) {
+                Some(at) => {
+                    commits.remove(at);
+                }
+                None => self.skip = Some(pinned.oid.clone()),
+            }
+            commits.insert(0, *pinned);
+        }
+        Ok(commits)
+    }
+
+    /// 取出按提交号找到的提交，不等 `git log` 的输出即可显示。
+    ///
+    /// 取出后 [`LogStream::next`] 不再把它排在第一批的最前面，`git log` 再次输出它时跳过。
+    pub fn take_pinned(&mut self) -> Option<Commit> {
+        let pinned = self.pinned.take()?;
+        self.skip = Some(pinned.oid.clone());
+        Some(*pinned)
+    }
+
+    fn read(&mut self, max: usize) -> Result<Vec<Commit>, String> {
+        let (bytes, _) = self
+            .stream
+            .read_records(0x1e, max, LOG_TIMEOUT)
+            .map_err(|e| match e {
+                process::StreamError::Run(e) => describe(&e),
+                process::StreamError::Exited(stderr) => failure(&stderr),
+            })?;
+        let mut commits = parse_log(&String::from_utf8_lossy(&bytes));
+        for commit in &mut commits {
+            commit.links = self.links.remove(&commit.oid);
+        }
+        Ok(commits)
+    }
+}
+
 impl Git {
     /// 日志作者候选，按提交数排序。同名作者用邮箱区分。
     ///
