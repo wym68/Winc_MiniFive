@@ -28,7 +28,7 @@ fn file_permission(permission: &Permission) -> bool {
 fn program_permission(permission: &Permission) -> bool {
     !file_permission(permission)
         && !editor_permission(permission)
-        && *permission != Permission::Projects
+        && !matches!(permission, Permission::Projects | Permission::Terminals)
 }
 
 fn editor_permission(permission: &Permission) -> bool {
@@ -79,9 +79,10 @@ fn replaced_binding(binding: &plugin::Keybinding, user: &[Keys]) -> Option<(Stri
     }
     let (own, snippet) = match &binding.target {
         KeybindingTarget::Command(id) => (Action::from_id(id), false),
-        KeybindingTarget::Dialog(_) | KeybindingTarget::Page(_) | KeybindingTarget::Main(_) => {
-            (None, false)
-        }
+        KeybindingTarget::Dialog(_)
+        | KeybindingTarget::Page(_)
+        | KeybindingTarget::Main(_)
+        | KeybindingTarget::Picker(_) => (None, false),
         KeybindingTarget::NamedSnippet(_)
         | KeybindingTarget::InlineSnippet(_)
         | KeybindingTarget::Steps(_) => (None, true),
@@ -200,6 +201,13 @@ impl Names<'_> {
                 let id = id.strip_prefix("main:")?;
                 self.owned(id, |_, _, own| Some(own.to_owned()))
             }
+            KeybindingTarget::Picker(id) => {
+                let id = id.strip_prefix("picker:")?;
+                self.owned(id, |plugin, _, own| {
+                    let picker = plugin.pickers.iter().find(|picker| picker.id == own)?;
+                    Some(picker.title.clone())
+                })
+            }
         }
     }
 
@@ -305,6 +313,16 @@ pub(in crate::app) fn provides(
     push(t!("settings-plugin-provides-dialogs"), unique(dialogs));
     let pages = plugin.pages.iter().map(|page| page.title.as_str());
     push(t!("settings-plugin-provides-pages"), unique(pages));
+    // 有前缀的来源在标题后写出前缀。
+    let pickers = plugin.pickers.iter().map(|picker| match &picker.trigger {
+        Some(trigger) => t!(
+            "settings-plugin-provides-trigger",
+            title = picker.title.as_str(),
+            trigger = trigger.trim_end()
+        ),
+        None => picker.title.clone(),
+    });
+    push(t!("settings-plugin-provides-pickers"), unique(pickers));
     let defined = (plugin.definitions.iter()).map(|spec| spec.definition.name.as_str());
     push(t!("settings-plugin-provides-languages"), unique(defined));
     let mut types = Vec::new();
@@ -388,6 +406,13 @@ pub(in crate::app) fn provides(
         .filter(|p| **p == Permission::Projects)
         .map(Permission::label);
     push(t!("settings-plugin-provides-projects"), projects.collect());
+    let terminals = (plugin.permissions.iter())
+        .filter(|p| **p == Permission::Terminals)
+        .map(Permission::label);
+    push(
+        t!("settings-plugin-provides-terminals"),
+        terminals.collect(),
+    );
     lines
 }
 
@@ -417,7 +442,7 @@ fn programs_line(programs: Vec<String>) -> ProvidesLine {
 fn covered_platforms(plugin: &Plugin, permission: &Permission) -> Platforms {
     let grants = std::slice::from_ref(permission);
     let mut found = Platforms::default();
-    for command in &plugin.commands {
+    for command in plugin.commands.iter().chain(plugin.picker_commands()) {
         for platform in command.platforms.iter() {
             let windows = platform == Platform::Windows;
             let (program, args) = (&command.run.command, &command.run.args);
@@ -461,22 +486,27 @@ fn program_label(plugin: &Plugin, permission: &Permission) -> String {
     )
 }
 
-/// 返回社区插件确认框的说明：风险提示、来源、插件可以启动的程序 `programs` 与插件提供的内容
+/// 返回插件确认框的说明：风险提示、来源、插件可以启动的程序 `programs` 与插件提供的内容
 /// `lines`。每个程序占一行，便于逐项查看，其余每类一行；不启动程序时由风险提示说明，不再列出。`runs` 为
-/// 插件是否启动程序，`source` 为安装来源的地址。
+/// 插件是否启动程序，`source` 为安装来源，官方插件不提示第三方风险。
 pub(in crate::app) fn consent_detail(
     runs: bool,
-    source: Option<&str>,
+    source: Option<&winc_config::PluginSource>,
     (programs, lines): (&[String], &[ProvidesLine]),
 ) -> String {
-    let mut detail = match runs {
-        true => t!("settings-plugin-consent-body"),
-        false => t!("settings-plugin-consent-declarative"),
+    let mut detail = match (source.is_some_and(official::is_ours), runs) {
+        (true, true) => t!("settings-plugin-consent-official-body"),
+        (true, false) => t!("settings-plugin-consent-official-declarative"),
+        (false, true) => t!("settings-plugin-consent-body"),
+        (false, false) => t!("settings-plugin-consent-declarative"),
     }
     .to_owned();
-    if let Some(url) = source {
+    if let Some(source) = source {
         detail.push_str("\n\n");
-        detail.push_str(&t!("settings-plugin-consent-source", url = url));
+        detail.push_str(&t!(
+            "settings-plugin-consent-source",
+            url = source.url.as_str()
+        ));
     }
     if !programs.is_empty() {
         detail.push_str("\n\n");

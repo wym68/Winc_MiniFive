@@ -214,6 +214,7 @@ impl<'a> File<'a> {
     /// 对象流里的对象一并登记。尾部字典取最后一个 `trailer`，或带 `/Root` 的交叉引用流。
     fn scan(&mut self) {
         self.xref.clear();
+        self.streams.get_mut().clear();
         let mut objstms = Vec::new();
         for at in memchr::memmem::find_iter(self.bytes, b"obj") {
             let Some(start) = object_start(self.bytes, at) else {
@@ -238,10 +239,18 @@ impl<'a> File<'a> {
             }
         }
         for stm in objstms {
-            let count = self.packed(stm).map_or(0, |packed| packed.1.len());
-            let numbers = self.packed_numbers(stm);
-            for (i, n) in numbers.into_iter().enumerate().take(count) {
-                self.xref.entry(n).or_insert(Entry::Packed(stm, i));
+            let Some(packed) = self.packed(stm) else {
+                continue;
+            };
+            let (data, starts) = packed.as_ref();
+            let mut lexer = Lexer::new(data, 0);
+            for i in 0..starts.len().min(1 << 20) {
+                let (Some(Obj::Int(n)), Some(_)) = (lexer.object(0), lexer.object(0)) else {
+                    break;
+                };
+                if let Ok(n) = u32::try_from(n) {
+                    self.xref.entry(n).or_insert(Entry::Packed(stm, i));
+                }
             }
         }
         if let Some(at) = memchr::memmem::rfind(self.bytes, b"trailer") {
@@ -272,7 +281,7 @@ impl<'a> File<'a> {
         let object = match entry {
             Entry::At(at) => self.object_at(at),
             Entry::Packed(stm, i) => self.packed(stm).and_then(|packed| {
-                let (data, starts) = &*packed;
+                let (data, starts) = packed.as_ref();
                 let start = *starts.get(i)?;
                 Lexer::new(data, start).object(0)
             }),
@@ -306,29 +315,6 @@ impl<'a> File<'a> {
         let result = read();
         self.streams.borrow_mut().insert(stm, result.clone());
         result
-    }
-
-    /// 对象流 `stm` 开头列出的各个对象号。
-    fn packed_numbers(&self, stm: u32) -> Vec<u32> {
-        let Some(Entry::At(at)) = self.xref.get(&stm).copied() else {
-            return Vec::new();
-        };
-        let Some(stream) = self.object_at(at) else {
-            return Vec::new();
-        };
-        let (Some(data), Some(count)) = (self.decode(&stream), stream.get(b"N").and_then(Obj::int))
-        else {
-            return Vec::new();
-        };
-        let mut lexer = Lexer::new(&data, 0);
-        let mut numbers = Vec::new();
-        for _ in 0..count.clamp(0, 1 << 20) {
-            let (Some(Obj::Int(n)), Some(_)) = (lexer.object(0), lexer.object(0)) else {
-                break;
-            };
-            numbers.extend(u32::try_from(n).ok());
-        }
-        numbers
     }
 
     /// 文件 `at` 处的间接对象（`n g obj …`）；是流时连同数据的位置。

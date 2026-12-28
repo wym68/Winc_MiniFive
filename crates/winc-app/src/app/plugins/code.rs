@@ -8,7 +8,7 @@ mod argv;
 mod asks;
 pub(super) mod assets;
 mod badges;
-mod base64;
+pub(super) mod base64;
 mod buffers;
 mod colors;
 mod commands;
@@ -23,6 +23,7 @@ mod events;
 mod files;
 mod folders;
 pub(in crate::app) mod format;
+mod ghost;
 mod host;
 mod language;
 mod lifetime;
@@ -57,8 +58,9 @@ use winc_lsp::Peer;
 use super::pages::{PageEvent, PageNode, PageState, PageTree};
 use super::*;
 
-pub(crate) use annotations::{Note, NoteKey, ShownNotes};
+pub(crate) use annotations::{Note, NoteKey, NoteMenu, ShownNote, ShownNotes};
 pub(crate) use asks::{FilesAsk, PluginPick};
+pub(super) use editor::point;
 pub(crate) use marks::FileMark;
 pub(in crate::app::plugins) use page_size::SentSize;
 pub(crate) use process::{CodeStarted, launching_plugins, wait_plugin_launches};
@@ -68,6 +70,7 @@ pub(in crate::app::plugins) use spec::PageIcon;
 pub(in crate::app) use spec::{Blocked, CodeLaunch, CodePage, CodePlugin, CodeTarget, resolve};
 pub(super) use targets::opened_params;
 pub(in crate::app) use targets::{CodeProcessAction, CodeSource};
+pub(super) use terminals::PendingTerminal;
 
 /// 没有页面也没有新动静的进程在这段时间之后被请求退出（5 分钟）。
 const IDLE_EXIT: Duration = Duration::from_secs(300);
@@ -599,6 +602,8 @@ pub(crate) struct CodeProcesses {
     line_marks: HashMap<DocumentId, marks::LineMarks>,
     /// 插件为跟踪的文档给出的行尾文字与行号栏图标。
     notes: HashMap<DocumentId, annotations::Notes>,
+    /// 各插件的标注用到的自带图标。
+    note_icons: annotations::IconFiles,
     /// 已经用过的标注序号。
     note_serial: u64,
     /// 进程退出后使已合并的行标记失效。
@@ -963,6 +968,7 @@ impl App {
                     settings: Json::Object(BTreeMap::new()),
                     secrets: Vec::new(),
                     documents: Vec::new(),
+                    patterns: Vec::new(),
                     completion: None,
                     formatting: None,
                     worktrees: false,

@@ -430,6 +430,15 @@ impl Document {
         self.set_selections(all, last);
     }
 
+    /// `⌥` 双击、三击：添加选区 `selection` 并设为主选区，与它重叠的选区（包括第一次单击添加的
+    /// 光标）并入其中。
+    pub fn add_selection(&mut self, selection: Selection) {
+        let (mut all, _) = self.selections();
+        all.push(selection);
+        let last = all.len() - 1;
+        self.set_selections(all, last);
+    }
+
     /// `⌥⌘↑` / `⌥⌘↓`：在最上面（`down` 为真时最下面）一个光标的上一行（下一行）同一显示列
     /// 添加光标，成为主选区。
     ///
@@ -490,6 +499,9 @@ impl Document {
         if self.selection.is_empty() {
             return Ok(self.select_word_at_cursors());
         }
+        if self.is_large() {
+            return Err(t!("editor-large-no-multi-cursor"));
+        }
         let needle = self
             .text
             .substring(self.selection.from(), self.selection.to());
@@ -536,6 +548,9 @@ impl Document {
     ///
     /// 大文件（文本不在内存中）不支持，返回说明原因的文字。
     pub fn select_all_occurrences(&mut self) -> Result<usize, &'static str> {
+        if self.is_large() {
+            return Err(t!("editor-large-no-multi-cursor"));
+        }
         let (needle, whole_word, around) = if self.selection.is_empty() {
             let Some((a, b)) = self.word_around(self.selection.head) else {
                 return Ok(0);

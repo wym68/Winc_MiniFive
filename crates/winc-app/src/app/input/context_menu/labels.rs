@@ -30,9 +30,10 @@ impl App {
                     Some(MenuTarget::PreviewProviders(_, options, _)) => {
                         MenuLabel::plain(options.get(i).map_or("", |(_, s)| s.as_str()))
                     }
-                    Some(MenuTarget::PageSelect(_, _, options, _)) => {
+                    Some(MenuTarget::PageSelect(_, _, options, ..)) => {
                         MenuLabel::plain(options.get(i).map_or("", String::as_str))
                     }
+                    Some(MenuTarget::PluginNotes(menu)) => MenuLabel::plain(menu.title(i)),
                     _ => MenuLabel::plain(""),
                 }
             }
@@ -227,6 +228,20 @@ impl App {
                     tooltip: None,
                 }
             }
+            MenuCommand::TerminalPosition(right) | MenuCommand::TerminalTabPosition(right)
+                if matches!(
+                    self.overlays.context_menu.as_ref().map(|m| &m.target),
+                    Some(MenuTarget::TerminalMore(..))
+                ) =>
+            {
+                let key = match (command, right) {
+                    (MenuCommand::TerminalPosition(_), true) => t!("terminal-dock-right"),
+                    (MenuCommand::TerminalPosition(_), false) => t!("terminal-dock-bottom"),
+                    (_, true) => t!("terminal-tabs-right"),
+                    (_, false) => t!("terminal-tabs-top"),
+                };
+                MenuLabel::plain(key)
+            }
             MenuCommand::PickSearchHistory(i) => {
                 let title = self
                     .state
@@ -280,6 +295,28 @@ impl App {
                 subtitle: None,
                 tooltip: None,
             },
+            MenuCommand::PickTerminal(index, pane) => {
+                let Some(tab) = self.terminal.tabs.get(index) else {
+                    return MenuLabel::plain("");
+                };
+                match pane {
+                    None => MenuLabel {
+                        title: tab.label().to_owned(),
+                        subtitle: tab.group_status_text(),
+                        tooltip: None,
+                    },
+                    Some(at) => {
+                        let Some(p) = tab.split_order().get(at).copied() else {
+                            return MenuLabel::plain("");
+                        };
+                        MenuLabel {
+                            title: format!("{} · {}", at + 1, p.label()),
+                            subtitle: p.status_text(),
+                            tooltip: None,
+                        }
+                    }
+                }
+            }
             MenuCommand::Zoom(i) => MenuLabel {
                 title: (crate::app::settings::ZOOM_STEPS.get(i))
                     .map(|zoom| format!("{zoom}%"))

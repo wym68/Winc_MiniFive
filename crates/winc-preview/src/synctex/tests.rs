@@ -48,6 +48,14 @@ fn places_on_a_page_lead_back_to_the_source() {
     assert_eq!(s.inverse(5, 0.0, 0.0), None);
 }
 
+#[test]
+fn records_written_at_page_breaks_are_not_places() {
+    let text = SAMPLE.replace("x1,12:", "x1,12:0,0\nx1,12:");
+    let s = Synctex::parse(&text, Path::new("/p"));
+    let (page, _, v) = s.forward(Path::new("/p/main.tex"), 12).unwrap();
+    assert_eq!((page, v.round()), (0, 40.0));
+}
+
 fn gzip_pack(raw: &[u8], filename: Option<&[u8]>) -> Vec<u8> {
     let deflated = miniz_oxide::deflate::compress_to_vec(raw, 6);
     let mut gz = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3];

@@ -13,6 +13,9 @@ impl App {
         // 按住修饰键点击不算单按修饰键。
         self.input.taps = Default::default();
         self.dismiss_tooltip();
+        if self.pointer.drag == Drag::PageCanvas && self.canvas_press(button, 1) {
+            return;
+        }
         // 上一次按下没有收到松开：不再等它。
         self.pointer.deferred_press = None;
         if self.plugins.is_some() {
@@ -54,7 +57,7 @@ impl App {
                 return None;
             }
             row = self.page_tree_row(index, at);
-            Some(self.page_hit_at(index, at)?)
+            Some(self.page_hit_at(index, at)?.1)
         } else if let Target::BarButton(id) = target {
             if !Self::bar_button_waits(id) {
                 return None;
@@ -98,14 +101,16 @@ impl App {
                 if press.row.is_some() {
                     // 按下时已选中并告知插件，插件可能随即重绘页面，只核对是否仍为同一项。
                     now.row == press.row
-                } else if press.page.is_some() {
-                    now.page == press.page
+                } else if let Some(page) = &press.page {
+                    now.page.is_some_and(|now| now.same_control(page))
                 } else {
                     now.target == press.target
                 }
             })
         };
-        if same(press.at) && same(self.pointer.mouse) {
+        // 按住期间页面更新可能移动控件，只核对松开处是否仍为按下的控件。
+        let moved = press.page.is_some() && press.row.is_none();
+        if (moved || same(press.at)) && same(self.pointer.mouse) {
             self.mouse_pressed(MouseButton::Left);
             self.settle_tree();
         }
@@ -116,7 +121,7 @@ impl App {
     ///
     /// 各浮层自己的部件、先于它们处理的提示与按钮不算在外。名字在远端主机上于后台提交，
     /// 完成时按 [`App::name_input_holds_focus`] 决定是否改动焦点。
-    fn settle_outside_press(&mut self, target: &Target) {
+    pub(super) fn settle_outside_press(&mut self, target: &Target) {
         let overlay = matches!(
             target,
             Target::Blocked
@@ -281,6 +286,10 @@ impl App {
             return;
         }
 
+        if self.click_branch_suggestions(x, y, button == MouseButton::Left && !control_click) {
+            return;
+        }
+
         // 中键和侧面的两个键可以绑定命令（侧键默认是后退、前进）。全局的绑定先于下面切换窗格和
         // 终端执行，不移动光标，也不改变焦点。
         if self.global_mouse_shortcut(button, x, y) {
@@ -363,6 +372,11 @@ impl App {
                     return;
                 }
             }
+        }
+
+        // 画布接收左键、中键和右键，不显示右键菜单。
+        if self.press_canvas(button) {
+            return;
         }
 
         // 对话框、设置和浮动面板遮住的内容不响应中键。
@@ -746,16 +760,20 @@ impl App {
             }
             Target::Tab(index, false) => {
                 // 两次按下之间标签栏可能滚动、窗格可能展开，同一位置已是另一个标签：只有两次都按在
-                // 同一个标签上才算双击。设置为双击关闭时关闭该标签；否则双击预览标签使其成为普通
-                // 标签，拆分时双击其他标签，松开时切换是否展开前台窗格（见 `App::finish_press`）。
-                // 按着修饰键的双击用于多选，既不关闭标签，也不切换展开。
-                let id = self.editor.documents.get(index).map(|d| d.id);
+                // 同一个标签上才算双击。设置为双击关闭时关闭该标签，否则双击终端标签在松开时
+                // 重命名，双击预览标签使其成为普通标签，拆分时双击其他标签，松开时切换是否展开前台
+                // 窗格（见 `App::finish_press`）。按着修饰键的双击用于多选，不关闭、不重命名标签，
+                // 也不切换展开。
+                let doc = self.editor.documents.get(index);
+                let id = doc.map(|d| d.id);
+                let terminal = doc.is_some_and(|d| d.terminal);
                 let double = self.click_count(x, y) == 2 && id.is_some() && pressed_tab == id;
                 if double && self.close_tab_on_double_click() && self.pointer.modifiers.is_empty() {
                     self.close_tab(index);
                 } else {
                     let preview = self.preview_index() == Some(index);
                     let was_active = self.editor.active == Some(index);
+                    let rename_terminal = double && terminal && self.pointer.modifiers.is_empty();
                     let can_rename = !double
                         && self.config.rename_on_tab_click != Some(false)
                         && !preview
@@ -767,7 +785,11 @@ impl App {
                             .documents
                             .get(index)
                             .is_some_and(App::can_rename_tab);
-                    self.tabs.rename_pending = can_rename.then_some(id).flatten();
+                    self.tabs.rename_pending = if rename_terminal || can_rename {
+                        id
+                    } else {
+                        None
+                    };
                     self.pointer.pressed_tab = id;
                     self.press_tab(index, (x, y));
                     if self.plugins.is_some() && self.editor.active == Some(index) {
@@ -776,6 +798,7 @@ impl App {
                     if double && preview {
                         self.keep_tab(index);
                     } else if double
+                        && !terminal
                         && self.editor.panes.is_split()
                         && self.pointer.modifiers.is_empty()
                     {
@@ -984,14 +1007,27 @@ impl App {
                         | HeaderHit::AuxClose(_)
                         | HeaderHit::OutlineFold
                         | HeaderHit::SearchDialog
-                        | HeaderHit::Position
+                        | HeaderHit::More
                         | HeaderHit::Maximize
                         | HeaderHit::Hide
                 );
-                if matches!(hit, HeaderHit::Tab(_) | HeaderHit::New)
-                    && self.aux_tab_group(self.terminal.group_at)
+                if matches!(
+                    hit,
+                    HeaderHit::Tab(_)
+                        | HeaderHit::New
+                        | HeaderHit::TerminalTab
+                        | HeaderHit::TerminalPicker
+                ) && self.aux_tab_group(self.terminal.group_at)
                 {
+                    let aux_shown = self.aux_tab_shown_in_group(self.terminal.group_at);
                     self.hide_aux_tab(self.terminal.group_dock(self.terminal.group_at));
+                    // 窄栏竖向模式下正处于辅助页时，点击下拉胶囊先切回终端，再点一次才展开列表。
+                    if hit == HeaderHit::TerminalPicker && aux_shown {
+                        self.set_focus(Focus::Terminal);
+                        self.relayout();
+                        self.request_redraw();
+                        return;
+                    }
                 }
                 if terminal_focus {
                     self.set_focus(Focus::Terminal);
@@ -1008,6 +1044,12 @@ impl App {
                     HeaderHit::AuxClose(tab) => self.close_aux_tab(tab),
                     HeaderHit::OutlineFold => self.fold_all_outline(),
                     HeaderHit::SearchDialog => self.open_search_dialog_with(None),
+                    HeaderHit::TerminalTab => {
+                        self.ensure_open_terminal_tab();
+                        self.relayout();
+                        self.request_redraw();
+                    }
+                    HeaderHit::TerminalPicker => self.open_terminal_picker_menu(),
                     // 双击标签重命名。
                     HeaderHit::Tab(i) if self.click_count(x, y) == 2 => {
                         self.activate_terminal_tab(i);
@@ -1026,22 +1068,14 @@ impl App {
                     HeaderHit::Pane(i, at) => self.select_terminal_pane(i, at),
                     HeaderHit::ClosePane(i, at) => self.close_terminal_pane_at(i, at),
                     HeaderHit::New => self.new_terminal_tab(),
-                    HeaderHit::ShellMenu => self.open_terminal_shell_menu(),
                     HeaderHit::Restart => self.request_terminal_restart(),
-                    HeaderHit::Position if self.aux_tab_shown_in_group(self.terminal.group_at) => {
-                        let dock = self.terminal.group_dock(self.terminal.group_at);
-                        if let Some(tab) = self.shown_aux_tab_in(dock) {
-                            self.move_aux_tab(tab, !self.aux_tab_right(tab));
-                        }
-                    }
-                    HeaderHit::Position => self.toggle_terminal_position(),
+                    HeaderHit::More => self.open_terminal_more_menu(),
                     HeaderHit::Maximize => {
                         let dock = self.terminal.group_dock(self.terminal.group_at);
                         self.toggle_terminal_maximized_dock(dock);
                     }
                     HeaderHit::Split => self.split_terminal(None),
                     HeaderHit::Hide => self.collapse_terminal_dock(),
-                    HeaderHit::Editor => self.move_terminal_to_editor(),
                     HeaderHit::Panel => self.move_terminal_to_panel(),
                     HeaderHit::Run(_) | HeaderHit::Find(_) => {}
                 }
