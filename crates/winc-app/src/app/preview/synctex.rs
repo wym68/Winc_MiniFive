@@ -233,7 +233,8 @@ fn find_source((page, h, v): (usize, f32, f32), spot: Option<Spot>, pdfs: &[Pdf]
     };
     match loaded.map.inverse(page, h, v) {
         Some((file, line)) if fs::is_file(&file) => {
-            let source = copies::source_of(&loaded.map, pdf, (&file, line), spot.as_ref());
+            let source =
+                copies::source_of(&loaded.map, pdf, (&file, line), (page, v), spot.as_ref());
             let (file, line) = source.unwrap_or((file, line));
             Answer::Source(file, line, spot)
         }
