@@ -187,6 +187,11 @@ impl RunConfigs {
         chosen.or_else(|| self.list.first())
     }
 
+    /// 是否存在来自 `.winc/run.json` 的显式运行配置（非自动识别）。
+    pub fn has_explicit(&self) -> bool {
+        self.list.iter().any(|entry| !entry.detected)
+    }
+
     /// 返回配置 `entry` 显示的名字：配置来自不止一个目录时前面加上目录名，以「 · 」隔开（与菜单
     /// 副标题中的分隔相同）。
     pub fn label(&self, entry: &RunEntry) -> String {
@@ -301,7 +306,7 @@ fn quote(arg: &str, kind: ShellKind) -> String {
         return arg.to_owned();
     }
     match kind {
-        ShellKind::Posix | ShellKind::Wsl => format!("'{}'", arg.replace('\'', r"'\''")),
+        ShellKind::Posix | ShellKind::Wsl => winc_pty::scripts::single_quoted(arg),
         ShellKind::Fish => format!("'{}'", fish_single(arg)),
         ShellKind::Nu => format!("\"{}\"", nu_double(arg)),
         ShellKind::PowerShell
@@ -417,13 +422,43 @@ fn launch_kind(launch: &Launch, windows: bool) -> ShellKind {
     }
 }
 
+impl Launch {
+    /// 菜单中选择的 WSL 和从 UNC 目录启动的默认终端都显式指定发行版。
+    /// 只识别启动参数开头的发行版选项，避免把其他命令里的 `-d` 当作目标。
+    pub(super) fn local_wsl(&self, windows: bool) -> Option<&str> {
+        let [flag, name, ..] = self.args.as_slice() else {
+            return None;
+        };
+        if windows
+            && matches!(flag.as_slice(), b"-d" | b"--distribution")
+            && launch_kind(self, windows) == ShellKind::Wsl
+        {
+            return std::str::from_utf8(name).ok().filter(|s| !s.is_empty());
+        }
+        None
+    }
+}
+
+/// 命令行中显示的参数 `arg`：有换行或超过 200 个字符的是整段的脚本，显示为 `...`。
+fn shown_arg(arg: &str) -> String {
+    if arg.contains('\n') || arg.chars().nth(200).is_some() {
+        "...".to_owned()
+    } else {
+        arg.to_owned()
+    }
+}
+
 /// 返回写在输出之前的一行：淡色的命令行，工作目录不是打开的目录时写在后面。
 ///
 /// 这一行带 shell 集成的命令边界标记（OSC 133 `A`、`B`，行尾 `C`），与终端里输入的命令一样
 /// 成为一个命令块：滚动时命令行吸顶，程序退出后由辅助进程写入结束标记和退出码。配置来自项目
-/// 仓库，控制字符换成空格，不能借此改写终端的内容。
+/// 仓库，控制字符换成空格，不能借此改写终端的内容。整段的脚本不逐字写出，见 [`shown_arg`]。
 fn banner(config: &RunConfig, kind: ShellKind) -> Vec<u8> {
-    let mut line = format!("▶ {}", command_line(config, kind));
+    let shown = RunConfig {
+        args: config.args.iter().map(|arg| shown_arg(arg)).collect(),
+        ..config.clone()
+    };
+    let mut line = format!("▶ {}", command_line(&shown, kind));
     if let Some(cwd) = config.cwd.as_deref().filter(|cwd| *cwd != ".") {
         line.push_str(&format!("  ({cwd})"));
     }
@@ -704,6 +739,7 @@ impl App {
         self.run.compound = None;
         self.run.list.clear();
         self.debug.entries.clear();
+        self.debug.selected = None;
         self.run.after.clear();
         self.reload_run_configs();
     }
@@ -1035,7 +1071,7 @@ impl App {
         }
         // 运行配置不经过交互式 shell 的集成脚本，不涉及 Python 环境的加载。
         let prompt = self.config.terminal_prompt != Some(false);
-        let base = winc_backend::local::environment();
+        let base = winc_editor::shell::local_environment();
         let env = environment(base, prompt, &super::python::TermPython::Found, false);
         // 安装时使用默认 shell，避免本机命令被转到配置的 WSL 发行版。
         let shell = self
@@ -1175,6 +1211,18 @@ impl App {
             RunButton::Start => self.run_current_config(),
             RunButton::Stop => self.stop_current_config(),
         }
+    }
+
+    /// 是否在终端标签栏右侧显示运行配置控件：仅当项目显式配置了非空 `.winc/run.json` 或任一运行配置
+    /// 正在运行时显示，否则收进右上角「⋯」菜单以保持标签栏简洁。
+    pub(crate) fn show_terminal_run_controls(&self) -> bool {
+        self.editor.root().is_some()
+            && (self.run.has_explicit()
+                || self
+                    .run
+                    .list
+                    .iter()
+                    .any(|e| self.running_config(e).is_some()))
     }
 
     /// 选中第 `index` 个配置。

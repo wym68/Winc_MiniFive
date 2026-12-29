@@ -29,10 +29,12 @@ impl FileEncoding {
     ) -> Option<Decoding<'a>> {
         let (codec, skip) = self.decode?;
         Some(Decoding {
-            file,
-            size,
-            at: skip,
-            check,
+            source: Blocks {
+                file,
+                size,
+                at: skip,
+                check,
+            },
             decoder: codec.new_decoder_without_bom_handling(),
             input: vec![0; DETECT_SAMPLE],
             output: Vec::new(),
@@ -91,11 +93,7 @@ pub fn file_encoding(
 
 /// 把文件按识别出的编码逐块解码成 UTF-8 的读取器，见 [`FileEncoding::reader`]。
 pub struct Decoding<'a> {
-    file: &'a Handle,
-    size: u64,
-    /// 下一块在文件中的偏移。
-    at: u64,
-    check: &'a dyn Fn() -> io::Result<()>,
+    source: Blocks<'a>,
     decoder: encoding_rs::Decoder,
     input: Vec<u8>,
     /// 已解码、尚未读走的内容是 `output[pos..]`。
@@ -113,9 +111,8 @@ impl Decoding<'_> {
 
     /// 读入并解码下一块。
     fn fill(&mut self) -> io::Result<()> {
-        let n = read_block(self.file, self.size, self.at, &mut self.input, self.check)?;
-        self.at += n as u64;
-        self.done = self.at == self.size;
+        let n = self.source.read(&mut self.input)?;
+        self.done = self.source.at == self.source.size;
         let most = (self.decoder)
             .max_utf8_buffer_length(n)
             .ok_or_else(|| io::Error::other("decoded block is too large"))?;
@@ -198,6 +195,22 @@ pub fn decode_file(
     })
 }
 
+/// 从同一文件句柄顺序读取原始字节。每块读取前检查取消状态，读取范围以打开时的大小为限。
+pub(crate) struct Blocks<'a> {
+    pub file: &'a Handle,
+    pub size: u64,
+    pub at: u64,
+    pub check: &'a dyn Fn() -> io::Result<()>,
+}
+
+impl Read for Blocks<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = read_block(self.file, self.size, self.at, buf, self.check)?;
+        self.at += n as u64;
+        Ok(n)
+    }
+}
+
 /// 读 `file` 中 `at` 起的一块，填满 `buf` 或读到 `size` 为止；文件变短时返回错误。
 fn read_block(
     file: &Handle,
@@ -249,12 +262,50 @@ fn detect(
     if counts.mostly() {
         return Ok(Encoding::Lossy);
     }
+    for codec in super::fallback_encodings() {
+        if codec == encoding_rs::UTF_8 {
+            continue;
+        }
+        if decodes_stream_losslessly(codec, size, input, &read)? {
+            return Ok(Encoding::Legacy(codec));
+        }
+    }
     let start = sample_start.unwrap_or(0);
     let n = read(start, input)?;
-    let guess = guess_legacy(&input[..n], start + n as u64 == size, region());
+    let last = start + n as u64 == size;
+    let guess = guess_legacy(&input[..n], last, region());
     Ok(if guess == encoding_rs::UTF_8 {
         Encoding::Lossy
     } else {
         Encoding::Legacy(guess)
     })
+}
+
+/// 流式校验整份文件能否用 `codec` 无损解码，遇到首个非法字节即提前终止。
+fn decodes_stream_losslessly(
+    codec: &'static encoding_rs::Encoding,
+    size: u64,
+    input: &mut [u8],
+    read: &impl Fn(u64, &mut [u8]) -> io::Result<usize>,
+) -> io::Result<bool> {
+    let mut decoder = codec.new_decoder_without_bom_handling();
+    let mut out = vec![0u8; DETECT_SAMPLE * 4];
+    let mut at = 0u64;
+    while at < size {
+        let n = read(at, input)?;
+        let last = at + n as u64 == size;
+        let mut slice = &input[..n];
+        loop {
+            let (result, consumed, _) =
+                decoder.decode_to_utf8_without_replacement(slice, &mut out, last);
+            slice = &slice[consumed..];
+            match result {
+                encoding_rs::DecoderResult::InputEmpty => break,
+                encoding_rs::DecoderResult::OutputFull => continue,
+                encoding_rs::DecoderResult::Malformed(_, _) => return Ok(false),
+            }
+        }
+        at += n as u64;
+    }
+    Ok(true)
 }

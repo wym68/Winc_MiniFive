@@ -218,6 +218,7 @@ impl App {
             snippet: None,
             vim: None,
             bars: crate::app::editor::InputBars {
+                sessions: Default::default(),
                 search: Search::default(),
                 find: Default::default(),
                 goto_input: None,
@@ -228,6 +229,7 @@ impl App {
             search_dialog: Default::default(),
             hits: Default::default(),
             disk: crate::app::workspace::DiskState {
+                project_watch: None,
                 watcher: None,
                 extra_watchers: Vec::new(),
                 doc_watchers: Vec::new(),
@@ -283,6 +285,8 @@ impl App {
                 frame_log: crate::frame_log::FrameLog::from_env(),
                 presented: 0,
                 dirty: true,
+                page_moving: false,
+                page_spinning: false,
                 incremental: Default::default(),
                 after_paint: None,
             },
@@ -304,6 +308,9 @@ impl App {
                 handoff: None,
             },
         };
+        app.apply_saved_search_options();
+        app.apply_encoding_settings();
+        app.apply_hidden_files();
         if app.config.vim_enabled == Some(true) {
             app.vim_apply_config();
         }

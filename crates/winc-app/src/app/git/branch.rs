@@ -21,6 +21,7 @@ use super::worktree::RemoveCheck;
 use crate::app::NoticeKind;
 use crate::app::animation::{Clock, TREE_ANIMATION};
 use crate::app::input::context_menu::{MenuCommand, MenuEntry};
+use crate::app::lifecycle::notice::NoticeAction;
 use crate::app::{AlertButton, App, UserEvent};
 use crate::askpass::{Listener, Question};
 
@@ -192,6 +193,8 @@ impl StashOp {
 pub(super) enum Then {
     /// 没有了：说一声做完了。
     Nothing,
+    /// 推送结果提供 Git 输出入口，便于查看远端返回的评审链接等信息。
+    Pushed,
     /// 工作树变了：重新取工作树列表。
     Refresh,
     /// 克隆了仓库：重新取列表，打开它，`true` 是在新窗口打开。
@@ -209,6 +212,8 @@ pub(super) enum Then {
     /// 同步需要强制推送：确认以后推送（[`App::confirm_force_push`]），不说做完了；内容是上游将被
     /// 替换的提交数。随结果交回的说明不为空时是没有推送成功的其他仓库。
     ConfirmForcePush(usize),
+    /// 推送被拒绝，选择拉取的方式（[`App::choose_pull_mode`]）。随结果交回的是推送失败的原因。
+    ChoosePull(Arc<winc_editor::git::RejectedPush>),
     /// 操作已完成，但有需要用户处理的情况：显示这条提示，不说做完了。
     Warn(String),
     /// 要删除的分支未完全合并：确认以后强制删除（[`App::confirm_force_delete_branch`]），不说
@@ -1251,7 +1256,11 @@ impl App {
             if stale || self.git.root != done.root {
                 let root = done.root.unwrap_or_default();
                 let name = winc_editor::display_name(&root);
-                match done.result {
+                let result = match done.result {
+                    Ok((error, Then::ChoosePull(_))) => Err(error),
+                    result => result,
+                };
+                match result {
                     Ok((warning, Then::ConfirmForcePush(_))) => self.warn_unpushed(warning),
                     Ok((
                         _,
@@ -1294,6 +1303,7 @@ impl App {
             match done.result {
                 Ok((_, Then::ConfirmRemove(check))) => self.confirm_remove_worktree(check),
                 Ok((warning, Then::ConfirmForcePush(n))) => self.confirm_force_push(n, warning),
+                Ok((error, Then::ChoosePull(push))) => self.choose_pull_mode(push, error),
                 Ok((_, Then::Warn(warning))) => self.notify(NoticeKind::Warning, warning),
                 Ok((_, Then::RebasePlan(plan))) => self.open_rebase_dialog(*plan),
                 Ok((_, Then::History(loaded))) => self.history_loaded(*loaded),
@@ -1301,11 +1311,15 @@ impl App {
                     self.confirm_force_delete_branch(name, also_remote)
                 }
                 Ok((summary, then)) => {
-                    if summary.is_empty() {
-                        self.flash(t!("git-op-done", what = done.what));
+                    let message = if summary.is_empty() {
+                        t!("git-op-done", what = done.what)
                     } else {
-                        let what = done.what;
-                        self.flash(t!("git-op-done-summary", what = what, summary = summary));
+                        t!("git-op-done-summary", what = done.what, summary = summary)
+                    };
+                    if matches!(then, Then::Pushed) {
+                        self.notify_with(NoticeKind::Done, message, NoticeAction::GitOutput);
+                    } else {
+                        self.flash(message);
                     }
                     if let Then::RenamedBranch(old, new) = &then {
                         self.rename_favorite_branch(old, new);

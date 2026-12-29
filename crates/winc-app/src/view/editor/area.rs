@@ -178,13 +178,14 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
         let show_matches = (layout.search.h > 0.0 || app.vim_highlights())
             && !app.markdown_focused()
             && !app.pdf_find_active()
-            && app.bars.search.document() == Some(doc.id);
+            && app.bars.search.is_for(doc);
 
         // 组字只改变这一帧的显示。提交时仍由编辑命令替换原选区，取消时无需恢复文档。
         let replacing = app.preedit_selection(doc);
         let selection = replacing.map_or(doc.selection, |sel| Selection::point(sel.from()));
         // Vim 的可视模式下光标画在选区的光标一端所含的字符上。
         let vim_caret = app.vim_caret();
+        let helix = app.helix_caret(doc, selection).is_some();
         let caret = vim_caret.map_or(selection.head, |(pos, _)| pos);
         let (caret_line, caret_col) = text.pos_to_line_col(caret);
         let text_drop = app.text_drop().map(|pos| text.pos_to_line_col(pos));
@@ -204,8 +205,9 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
             visible_selections(doc.extra_selections(), &shown_range).to_vec();
         let extra_carets: Vec<(usize, usize)> = extra
             .iter()
-            .filter(|s| shown_range.contains(&s.head))
-            .map(|s| text.pos_to_line_col(s.head))
+            .map(|s| app.helix_caret(doc, *s).unwrap_or(s.head))
+            .filter(|pos| shown_range.contains(pos))
+            .map(|pos| text.pos_to_line_col(pos))
             .collect();
 
         let indent_unit = match doc.indent() {
@@ -272,7 +274,9 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
             relative: app.vim_relative(),
             yanked: app.vim_yanked(id),
             vim_caret: vim_caret.map(|(_, shape)| shape),
-            styled_caret: app.styled_caret(),
+            // Helix 键位的各个光标形状相同。
+            styled_caret: (app.styled_caret())
+                .or_else(|| vim_caret.map(|(_, shape)| shape).filter(|_| helix)),
             extra_carets: &extra_carets,
             hunks,
             open: app
@@ -789,9 +793,13 @@ impl Screen<'_> {
                             if let Some(span) = winc_editor::diff_view::mark_span(&chars, mark) {
                                 let x0 = axis.x(self.doc.col_to_x(line, span.start, tab_width));
                                 let x1 = axis.x(self.doc.col_to_x(line, span.end, tab_width));
-                                let rect =
-                                    Rect::new(x0, y + 2.0, (x1 - x0).max(2.0), self.lh - 4.0);
-                                frame.rect_clipped(rect, 3.0, shade.word, self.text_rect);
+                                diff::draw_word_mark(
+                                    frame,
+                                    (x0, x1),
+                                    (y, self.lh),
+                                    shade.word,
+                                    self.text_rect,
+                                );
                             }
                         }
                     }

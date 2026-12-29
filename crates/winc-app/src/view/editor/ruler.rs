@@ -13,7 +13,7 @@ use winc_layout::hscrollbar_thumb;
 ///
 /// `index` 超出 `documents` 的范围时 panic。
 pub(super) fn draw_editor_scrollbar(app: &mut App, frame: &mut Frame<'_>, index: usize) {
-    let searched = app.bars.search.document() == Some(app.editor.documents[index].id);
+    let searched = app.bars.search.is_for(&app.editor.documents[index]);
     let show_matches = (app.layout.search.h > 0.0 || app.vim_highlights()) && searched;
     // 重命名时标注服务器给出的各处出现，不标注选中文字的其他出现。
     let renamed = app.lsp_rename_marks(&app.editor.documents[index]);
@@ -30,9 +30,13 @@ pub(super) fn draw_editor_scrollbar(app: &mut App, frame: &mut Frame<'_>, index:
     let scroll = (doc.scroll_line * f64::from(app.fonts.line_height)) as f32;
     let owner = doc.id.0;
     let total = doc.row_count();
-    let content = editor_content_height(total, layout.editor.h, app.fonts.line_height);
+    let content = scroll_content_height(
+        app.text_max_scroll(total, layout.editor.h),
+        layout.editor.h,
+        app.fonts.line_height,
+    );
     let track = layout.editor;
-    let ruler = Ruler::new(track, total);
+    let ruler = Ruler::new(track, total, layout.scrollbar_extra);
 
     // Git 改动：标记高度与改动所占的行数成比例，鼠标所指的一处向左加宽 1 逻辑像素。
     // 三栏合并中改动由连接带表示，不再标出与 `HEAD` 的差别。

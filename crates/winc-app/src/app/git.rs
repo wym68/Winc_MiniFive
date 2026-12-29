@@ -204,16 +204,8 @@ pub struct PushRepoEntry {
 
 /// 判断仓库 `root` 的当前分支是否已设置上游跟踪分支。
 pub(in crate::app::git) fn repo_has_upstream(git: &winc_editor::git::Git, root: &Path) -> bool {
-    git.operate(
-        root,
-        &[
-            "rev-parse",
-            "--abbrev-ref",
-            "--symbolic-full-name",
-            "@{upstream}",
-        ],
-    )
-    .is_ok()
+    git.resolve_revision(root, "@{upstream}", &Cancel::default())
+        .is_ok()
 }
 
 impl PushRepoEntry {
@@ -221,25 +213,18 @@ impl PushRepoEntry {
     ///
     /// 处于分离头指针或没有可用远程仓库时返回 `None`。
     pub fn read(git: &winc_editor::git::Git, root: &Path, color_index: usize) -> Option<Self> {
-        let branch = git
-            .operate(root, &["symbolic-ref", "--short", "HEAD"])
-            .ok()?
-            .trim()
-            .to_owned();
-        if branch.is_empty() {
-            return None;
-        }
-        let (remote, target) = git.push_destination(root, None)?;
+        let branch = git.current_branch(root, &Cancel::default())?;
+        let dest = git.push_destination_for(root, &branch, None)?;
         let publish = !repo_has_upstream(git, root);
         let intent = if publish {
-            commit::PushIntent::Publish(remote.clone())
+            commit::PushIntent::Publish(dest.0.clone())
         } else {
             commit::PushIntent::Push
         };
-        let dest = (remote.clone(), target.clone());
         let outgoing = PushPreview::outgoing(&intent, Some(&dest));
+        let head = format!("refs/heads/{branch}");
         let commits = git
-            .outgoing(root, outgoing, "HEAD", commit::PUSH_PREVIEW)
+            .outgoing(root, outgoing, &head, commit::PUSH_PREVIEW)
             .unwrap_or_default();
         let checked = commits.total > 0 || publish;
         Some(Self {
@@ -247,8 +232,8 @@ impl PushRepoEntry {
             root: root.to_path_buf(),
             color_index,
             branch,
-            remote,
-            target,
+            remote: dest.0,
+            target: dest.1,
             publish,
             commits,
             checked,
@@ -263,8 +248,7 @@ pub struct PushPreview {
     pub source: commit::PushSource,
     /// 预览中的提交以及据以计算的远程跟踪分支位置。
     pub commits: git::TransferPreview,
-    /// 实际推到的（远程，目标），见 `Git::push_destination`；取不到时为 `None`，对话框按上游或
-    /// 同名分支填写。
+    /// 实际推到的（远程，目标），见 `Git::push_destination`；发布同名分支或无法确定时为 `None`。
     pub destination: Option<(String, String)>,
     /// 多仓库工作区中全部可推送仓库的统一列表（含当前仓库；单仓库或按提交/指定分支推送时为空）。
     pub repos: Vec<PushRepoEntry>,
@@ -286,18 +270,28 @@ impl PushPreview {
     ///
     /// # Errors
     ///
-    /// 读不出会送出的提交时返回 `git` 给出的原因。
+    /// 读不出其他分支的目标或指定提交的预览时返回 `git` 给出的原因。
     pub fn read(
         git: &winc_editor::git::Git,
         root: &Path,
         mut intent: commit::PushIntent,
         source: commit::PushSource,
     ) -> Result<Self, String> {
+        use commit::PushSource;
+        let source = match source {
+            PushSource::Head => git
+                .current_branch(root, &Cancel::default())
+                .map_or(PushSource::Head, PushSource::Current),
+            other => other,
+        };
+        let publish = match &intent {
+            commit::PushIntent::Publish(remote) => Some(remote.as_str()),
+            _ => None,
+        };
         let destination = match &source {
-            commit::PushSource::Branch(name) => {
-                let publish = matches!(intent, commit::PushIntent::Publish(_));
-                let (remote, target) = git.branch_destination(root, name, publish)?;
-                if publish {
+            PushSource::Branch(name) => {
+                let (remote, target) = git.branch_destination(root, name, publish.is_some())?;
+                if publish.is_some() {
                     intent = commit::PushIntent::Publish(remote.clone());
                 }
                 let target = target
@@ -306,27 +300,32 @@ impl PushPreview {
                     .unwrap_or(target);
                 Some((remote, target))
             }
-            _ => git.push_destination(
-                root,
-                match &intent {
-                    commit::PushIntent::Publish(remote) => Some(remote),
-                    _ => None,
-                },
-            ),
+            PushSource::Current(branch) => git.push_destination_for(root, branch, publish),
+            PushSource::Head => None,
+            PushSource::Commit(_) => git.push_destination(root, publish),
         };
         // 发布到的同名分支已存在时按它的位置计算，强制推送据此检查远程分支有没有变化。
         let published = match (&intent, &destination) {
-            (commit::PushIntent::Publish(remote), None) => git
-                .current_branch(root, &Cancel::default())
-                .filter(|branch| {
-                    let tip = git.tracking_tip(root, remote, branch);
-                    tip.is_ok_and(|tip| !tip.is_empty())
-                })
-                .map(|branch| (remote.clone(), branch)),
+            (commit::PushIntent::Publish(remote), None) => {
+                let branch = match &source {
+                    PushSource::Current(branch) => Some(branch.clone()),
+                    _ => git.current_branch(root, &Cancel::default()),
+                };
+                branch
+                    .filter(|name| {
+                        git.tracking_tip(root, remote, name)
+                            .is_ok_and(|tip| !tip.is_empty())
+                    })
+                    .map(|name| (remote.clone(), name))
+            }
             _ => None,
         };
         let outgoing = Self::outgoing(&intent, destination.as_ref().or(published.as_ref()));
-        let commits = git.outgoing(root, outgoing, &source.rev(), commit::PUSH_PREVIEW)?;
+        // 预览失败仍保留已解析的目标，不能把评审引用回退到普通上游分支。
+        let commits = match git.outgoing(root, outgoing, &source.rev(), commit::PUSH_PREVIEW) {
+            Err(e) if matches!(source, PushSource::Commit(_)) => return Err(e),
+            result => result.unwrap_or_default(),
+        };
         Ok(Self {
             intent,
             source,
@@ -336,13 +335,15 @@ impl PushPreview {
         })
     }
 
-    /// 默认目标和手动输入的分支使用相同的预览规则。评审引用没有远程跟踪分支，按上游计算。
+    /// 默认目标与手动输入使用相同的预览规则。Gerrit 评审按实际目标分支预览。
     fn outgoing<'a>(
         intent: &commit::PushIntent,
         target: Option<&'a (String, String)>,
     ) -> git::Outgoing<'a> {
         if let Some((remote, branch)) = target
-            && (!branch.starts_with("refs/") || branch.starts_with("refs/heads/"))
+            && (!branch.starts_with("refs/")
+                || branch.starts_with("refs/heads/")
+                || branch.starts_with(git::REVIEW_PREFIX))
         {
             return git::Outgoing::To { remote, branch };
         }

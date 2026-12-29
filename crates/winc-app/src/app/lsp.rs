@@ -12,6 +12,7 @@ mod completion;
 mod config_fix;
 mod configured;
 pub(in crate::app) mod edits;
+mod expand;
 mod failure;
 pub(in crate::app) mod features;
 mod folding;
@@ -33,7 +34,7 @@ mod semantic;
 mod settings;
 mod show;
 mod signature;
-mod symbols;
+pub(in crate::app) mod symbols;
 pub(crate) mod tip;
 mod tree_marks;
 pub(crate) use tree_marks::DiagSummary;
@@ -301,6 +302,8 @@ pub(crate) struct Manager {
     card: card::CardState,
     /// 正在就地重命名的符号。
     rename: Option<rename::Renaming>,
+    /// 等待应答的扩大选区操作。
+    expanding: Option<expand::Expanding>,
     /// 语义标记的查询和文档缓存。
     semantic: semantic::Semantic,
     /// 内联提示的请求状态。
@@ -308,11 +311,13 @@ pub(crate) struct Manager {
     /// 拉取诊断的请求状态和各文档的结果标识。
     pull: pull::PullState,
     /// 供符号列表、大纲与粘滞滚动共用的缓存。
-    symbols: symbols::Symbols,
+    pub(in crate::app) symbols: symbols::Symbols,
     /// 折叠范围的请求计时。
     folding: folding::Folding,
     /// 快速打开中 `#` 模式的工作区符号。
     workspace_symbols: workspace_symbols::WorkspaceSymbols,
+    /// 引用查询在状态栏中的等待提示。
+    references: navigation::ReferenceProgress,
     /// 正在后台读取预览行的定义或引用列表。
     previews: Option<navigation::PlacePreviews>,
     /// 问题面板。
@@ -390,6 +395,11 @@ impl App {
     /// 返回进程内各窗口共用的服务器进程及其状态。
     pub(super) fn lsp_hub(&self) -> Rc<RefCell<Hub>> {
         Rc::clone(&self.link.shared.lsp)
+    }
+
+    /// 向服务器 `key` 的 LSP 日志追加一行客户端诊断说明。
+    pub(in crate::app) fn lsp_append_log(&self, key: &ServerKey, message: String) {
+        self.lsp_hub().borrow_mut().append_log(key, message);
     }
 
     /// 返回本窗口在 [`Hub`] 中的标识。

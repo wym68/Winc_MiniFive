@@ -56,6 +56,9 @@ git-branch-compare-with-current = Compare with Current Branch
 git-open-in-browser = Open in Browser
 git-copy-web-link = Copy Web Link
 git-web-link-copied = Copied web link
+git-web-link-copied-modified = Copied web link (file has local changes; line numbers may differ)
+git-web-link-no-remote = This repository has no remote web URL
+git-web-link-untracked = File is not in the current commit
 git-web-link-failed = Couldn’t open the browser ({ $error })
 git-history-group = Commit History
 git-history-more = View Earlier Commits in Log
@@ -486,6 +489,14 @@ git-force-push-confirm-detail = { $count ->
    *[other] { $count } upstream commits will be replaced with your rewritten local versions. If others have pushed new commits since, the push is rejected.
 }
 git-force-push-confirm-button = Force Push
+git-push-rejected = { $count ->
+    [one] The push was rejected because the upstream has 1 new commit
+   *[other] The push was rejected because the upstream has { $count } new commits
+}
+git-push-rejected-detail = Choose how to combine them with your local commits. The push is then tried again.
+git-push-rejected-rebase = Rebase
+git-push-rejected-merge = Merge
+git-push-remote-changed = The remote URL changed. Confirm the push destination again.
 git-force-push-to-confirm = Force push to “{ $remote }/{ $target }”?
 git-force-push-to-confirm-detail =
     Replacing the remote branch with “{ $source }” may discard remote-only commits.
@@ -529,6 +540,7 @@ git-force-push-multi-confirm = Force push { $count ->
 }?
 git-force-push-multi-confirm-detail = Each selected repository’s remote branch will be overwritten using --force-with-lease, failing safely if the remote has new commits.
 git-fetch-others-failed = Fetch failed in some repositories: { $failed }
+git-push-form-review = Send to Gerrit for review
 git-push-form-tags = Push tags
 git-push-form-tags-hint = All local tags
 git-push-form-force = Force push

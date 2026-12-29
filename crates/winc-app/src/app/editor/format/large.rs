@@ -116,7 +116,7 @@ impl App {
         self.format.running.push(Running {
             id,
             task: Task::Format,
-            organize: false,
+            code_action: None,
             source: RunningSource::Large {
                 revision,
                 line_ending,
@@ -124,7 +124,7 @@ impl App {
                 transform,
             },
             save,
-            partial: false,
+            sections: None,
             started: Instant::now(),
             shown: false,
             cancel: cancel.clone(),

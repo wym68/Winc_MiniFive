@@ -4,6 +4,13 @@
 
 use super::*;
 
+/// 名称后的恢复按钮。悬停或键盘选中时显示完整操作名。
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ResetLink {
+    pub(crate) setting: winc_layout::Setting,
+    pub(crate) area: Rect,
+}
+
 /// 内联提示中一部分文字的命中范围。
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct InlayHit {
@@ -131,6 +138,8 @@ pub struct Hits {
     pub(crate) conflict_card: Option<(Rect, Vec<(Rect, ConflictAction)>)>,
     /// 侧栏标题行项目名的可点击区域，绘制时填入。
     pub(crate) project: Rect,
+    /// 侧栏顶部项目按钮的预留右边界，供搜索与提交工具栏布局使用。
+    pub(crate) project_right: f32,
     /// 差异标签中的可点击区域（标题栏按钮、折叠的行），绘制时更新。
     pub(crate) diff: Vec<(Rect, DiffTarget)>,
     /// 状态栏右侧各可点击项的区域。
@@ -140,6 +149,8 @@ pub struct Hits {
     pub(crate) plugin_status: Vec<(Rect, usize)>,
     /// 文件树标题行上插件按钮的区域。
     pub(crate) plugin_sidebar: Vec<(Rect, usize)>,
+    /// 状态栏路径绘制时的文档、文件路径和段数摘要，核对点击是否还对应同一段。
+    pub(crate) crumb_key: Option<u64>,
     /// 状态栏路径中各段的可点击区域，以及段序号。
     pub(crate) crumbs: Vec<(Rect, usize)>,
     /// 文件树工具栏各按钮的位置，绘制时填入，点击时使用。
@@ -256,8 +267,10 @@ pub struct Hits {
     ///
     /// 文字宽度要到绘制时才知道，悬停和点击使用这里记录的位置。
     pub(crate) install_links: Vec<(winc_layout::Setting, Rect)>,
+    /// 名称旁的校验图标，按截短后的名称宽度定位。
+    pub(crate) setting_issues: Vec<(winc_layout::Setting, Rect)>,
     /// 当前帧绘制出的「恢复默认」的位置，以及它所属的设置项；位置随名称的宽度而定。
-    pub(crate) reset_links: Vec<(winc_layout::Setting, Rect)>,
+    pub(crate) reset_links: Vec<ResetLink>,
     /// 当前帧「快捷键」页中绘制出的按钮、链接和键帽上的 ×；位置随文字宽度而定，悬停和点击用
     /// 这里的。
     pub(crate) keys_parts: Vec<(Rect, winc_layout::SettingsPart)>,
@@ -309,11 +322,13 @@ impl Hits {
             search_open_folder,
             conflict_card,
             project,
+            project_right,
             diff,
             status,
             status_buttons,
             plugin_status,
             plugin_sidebar,
+            crumb_key,
             crumbs,
             tree_tools,
             tree_more,
@@ -365,6 +380,7 @@ impl Hits {
             pdf_tools,
             latex_status,
             install_links,
+            setting_issues,
             reset_links,
             keys_parts,
             tab_switch,
@@ -406,11 +422,13 @@ impl Hits {
         *search_open_folder = None;
         *conflict_card = None;
         *project = Rect::default();
+        *project_right = 0.0;
         diff.clear();
         status.clear();
         status_buttons.clear();
         plugin_status.clear();
         plugin_sidebar.clear();
+        *crumb_key = None;
         crumbs.clear();
         tree_tools.clear();
         *tree_more = None;
@@ -454,6 +472,7 @@ impl Hits {
         pdf_tools.clear();
         *latex_status = Rect::default();
         install_links.clear();
+        setting_issues.clear();
         reset_links.clear();
         keys_parts.clear();
         tab_switch.clear();

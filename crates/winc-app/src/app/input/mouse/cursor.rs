@@ -171,7 +171,7 @@ impl App {
         let target = self.target_at(x, y);
         let in_text = ((self.active_shows_text() && self.layout.text.contains(x, y)
             || self.over_diff_text(x, y))
-            && x < self.layout.editor.right() - SCROLLBAR_HIT
+            && x < self.layout.editor.right() - self.layout.scrollbar_hit()
             || self.over_merge_side_text(x, y))
             && matches!(
                 target,
@@ -231,11 +231,15 @@ impl App {
         } else if matches!(
             self.pointer.drag,
             Drag::OutlineDivider { .. }
+                | Drag::OpenEditorsDivider { .. }
                 | Drag::SectionDivider { .. }
                 | Drag::CommitDrawerDivider { .. }
         ) || matches!(
             self.pointer.hover,
-            Hover::OutlineDivider | Hover::SectionDivider(_) | Hover::CommitDrawerDivider(_)
+            Hover::OutlineDivider
+                | Hover::OpenEditorsDivider
+                | Hover::SectionDivider(_)
+                | Hover::CommitDrawerDivider(_)
         ) {
             CursorIcon::RowResize
         } else if let Some(axis) = self.pane_divider_axis() {

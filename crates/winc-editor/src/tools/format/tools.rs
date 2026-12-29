@@ -4,12 +4,13 @@
 //! `PATH` 和 macOS 开发者工具链中查找工具对应的可执行文件。
 
 use std::collections::HashMap;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use winc_config::Json;
+use winc_core::Indent;
 
 use super::{Task, ToolPlace};
 use crate::tools::shell::process::{self, Cancel};
@@ -146,6 +147,7 @@ pub const PRESETS: &[Preset] = &[
             "markdown",
             "yaml",
             "json",
+            "jsonc",
         ],
         auto: Auto::When(PRETTIER_FILES),
     },
@@ -160,7 +162,7 @@ pub const PRESETS: &[Preset] = &[
         name: "Biome",
         task: Task::Format,
         command: "biome format --stdin-file-path={file}",
-        languages: &["javascript", "typescript", "tsx", "css", "json"],
+        languages: &["javascript", "typescript", "tsx", "css", "json", "jsonc"],
         auto: Auto::When(&[
             Sign::File("biome.json"),
             Sign::File("biome.jsonc"),
@@ -184,6 +186,7 @@ pub const PRESETS: &[Preset] = &[
             "markdown",
             "yaml",
             "json",
+            "jsonc",
         ],
         auto: Auto::When(&[
             Sign::File(".oxfmtrc.json"),
@@ -337,6 +340,42 @@ const RANGE_ARGS: &[(&str, Option<&str>, &[&str])] = &[
     ),
     ("black", None, &["--line-ranges={start-line}-{end-line}"]),
 ];
+
+impl super::Plan {
+    /// 是否需要文档缩进。Prettier 按缩进宽度在 Markdown 的列表符号之后补空格，保留其默认行为。
+    pub fn uses_indent(&self) -> bool {
+        // 工具尚未选定时也需保留缩进，最终只对选中的预设追加参数。
+        self.language != "Markdown"
+            && self
+                .preset
+                .into_iter()
+                .chain(self.guesses.iter().copied())
+                .any(|p| p.program() == "prettier")
+    }
+
+    /// 指定文档的一级缩进 `indent` 和一个 Tab 的宽度 `tab_width`（显示列）。
+    pub fn set_indent(&mut self, indent: Indent, tab_width: usize) {
+        let size = match indent {
+            Indent::Spaces(size) => size,
+            Indent::Tabs => tab_width,
+        };
+        self.indent = Some((indent, size));
+    }
+
+    /// 依赖声明只能说明项目在用 Prettier，由 Prettier 自己用配置文件中的设置覆盖文档缩进。
+    pub(super) fn append_indent_args(&self, args: &mut Vec<OsString>) {
+        if let Some((indent, size)) = self.indent
+            && self.uses_indent()
+        {
+            let tabs = matches!(indent, Indent::Tabs);
+            args.extend([
+                OsString::from("--config-precedence=file-override"),
+                format!("--tab-width={size}").into(),
+                format!("--use-tabs={tabs}").into(),
+            ]);
+        }
+    }
+}
 
 /// 返回程序 `name` 以参数 `args` 运行、只格式化一部分时要追加的参数；不支持时返回 `None`。
 pub(super) fn range_args(name: &str, args: &[String]) -> Option<&'static [&'static str]> {

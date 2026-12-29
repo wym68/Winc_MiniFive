@@ -446,10 +446,19 @@ fn settings_point(app: &App, part: SettingsPart) -> (f32, f32) {
         SettingsPart::Close => layout.close,
         SettingsPart::SearchField => layout.search,
         SettingsPart::Page(page) => layout.pages.iter().find(|(p, _)| *p == page).unwrap().1,
-        // 取最近一次绘制登记的位置：滚动以后，之前登记的位置可能尚未清除。
+        SettingsPart::Issue(s) => {
+            app.settings_issues(&layout)
+                .find(|i| i.setting == s)
+                .unwrap()
+                .area
+        }
         SettingsPart::Reset(s) => {
-            let mut links = app.hits.reset_links.iter();
-            links.rfind(|(setting, _)| *setting == s).unwrap().1
+            app.hits
+                .reset_links
+                .iter()
+                .find(|link| link.setting == s)
+                .unwrap()
+                .area
         }
         SettingsPart::Field(s) | SettingsPart::Switch(s) | SettingsPart::Action(s) => {
             split_action(part).unwrap_or_else(|| {
@@ -587,15 +596,6 @@ fn command_modifiers() -> winit::keyboard::ModifiersState {
         winit::keyboard::ModifiersState::SUPER
     } else {
         winit::keyboard::ModifiersState::CONTROL
-    }
-}
-
-/// 测试中的界面文字中回收站的叫法（中文）：macOS 上叫「废纸篓」，其他系统叫「回收站」。
-fn trash_name() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "废纸篓"
-    } else {
-        "回收站"
     }
 }
 

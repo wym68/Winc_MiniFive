@@ -8,13 +8,19 @@ impl Setting {
     pub fn is_text_field(self) -> bool {
         matches!(
             self,
-            Setting::GitPath
+            Setting::EditorFontFeatures
+                | Setting::TerminalFontFeatures
+                | Setting::ExternalTerminal
+                | Setting::GitWorktreeRoot
+                | Setting::VimLeader
+                | Setting::GitPath
                 | Setting::LatexPath
                 | Setting::DebugAdapter(_)
                 | Setting::TerminalStartFolder
                 | Setting::EditorRulers
                 | Setting::WordSeparators
                 | Setting::FilesExclude
+                | Setting::FilesFallbackEncodings
                 | Setting::AiHeader(_)
                 | Setting::AiApiKey
                 | Setting::GithubToken
@@ -41,7 +47,14 @@ impl Setting {
     pub fn is_plain_text(self) -> bool {
         self.is_ai_text()
             || self.is_markdown_image()
-            || matches!(self, Setting::TerminalStartFolder | Setting::WordSeparators)
+            || matches!(
+                self,
+                Setting::TerminalStartFolder
+                    | Setting::WordSeparators
+                    | Setting::ExternalTerminal
+                    | Setting::GitWorktreeRoot
+                    | Setting::VimLeader
+            )
     }
 
     /// 是否为插件的文件或文件夹设置：输入框右端带「浏览」按钮。
@@ -62,6 +75,23 @@ impl Setting {
         matches!(
             self,
             Setting::MarkdownImageFolder | Setting::MarkdownImageName
+        )
+    }
+
+    /// 在 Git 页由「生成提交信息」开关展开的设置。
+    pub fn is_ai_detail(self) -> bool {
+        matches!(
+            self,
+            Setting::AiCommitPrompt
+                | Setting::AiBaseUrl
+                | Setting::AiApiKey
+                | Setting::AiProtocol
+                | Setting::AiModel
+                | Setting::AiReasoningEffort
+                | Setting::AiTimeout
+                | Setting::AiVerifyCertificate
+                | Setting::AiHeader(_)
+                | Setting::AddAiHeader
         )
     }
 
@@ -95,14 +125,6 @@ impl Setting {
 }
 
 impl Setting {
-    /// 是否为字重设置：除加减按钮外，还可以点击数值直接输入。
-    pub fn is_font_weight(self) -> bool {
-        matches!(
-            self,
-            Setting::FontWeight | Setting::EditorFontWeight | Setting::TerminalFontWeight
-        )
-    }
-
     /// 返回设置项右侧的控件种类。
     pub fn control(self) -> SettingControl {
         match self {
@@ -119,6 +141,7 @@ impl Setting {
             Setting::EditorSize
             | Setting::EditorLineHeight
             | Setting::MouseWheelSpeed
+            | Setting::ScrollbarWidth
             | Setting::EditorFontWeight
             | Setting::UiSize
             | Setting::FontWeight
@@ -128,6 +151,11 @@ impl Setting {
             | Setting::TerminalFontWeight
             | Setting::MarkdownSize
             | Setting::TabWidth
+            | Setting::TerminalScrollback
+            | Setting::TerminalMinimumContrast
+            | Setting::VimScrollOff
+            | Setting::VimTimeoutLen
+            | Setting::VimYankHighlight
             | Setting::MaxTabs
             | Setting::GitScanDepth
             | Setting::GitInlineBlameHoverDelay
@@ -149,17 +177,23 @@ impl Setting {
             | Setting::AutoPair(_)
             | Setting::CompactFolders
             | Setting::TreeDetails
+            | Setting::TreeGitStatus
             | Setting::TreeStickyScroll
             | Setting::TreeIndentGuides
             | Setting::ExpandLongNames
             | Setting::AutoReveal
             | Setting::ConfirmDragAndDrop
+            | Setting::ConfirmDelete
             | Setting::PreviewOnClick
             | Setting::StickyScroll
+            | Setting::ScrollBeyondLastLine
+            | Setting::TerminalBoldIsBright
+            | Setting::VimIgnoreCase
+            | Setting::VimSmartCase
             | Setting::VimMode
+            | Setting::VimHelix
             | Setting::VimFindBar
             | Setting::VimRelativeNumber
-            | Setting::VimYankHighlight
             | Setting::InsertSpaces
             | Setting::WordWrap
             | Setting::AlignColumns
@@ -181,6 +215,7 @@ impl Setting {
             | Setting::HttpResponseBeside
             | Setting::OpenPlacesBeside
             | Setting::Outline
+            | Setting::OpenEditors
             | Setting::LineNumbers
             | Setting::DiffInline
             | Setting::DiffAlign
@@ -265,8 +300,14 @@ impl Setting {
             Setting::FormatCommand(_)
             | Setting::FixCommand(_)
             | Setting::LspCommand(..)
+            | Setting::DebugLanguage(_)
             | Setting::TerminalShell
             | Setting::Proxy
+            | Setting::EditorFontFeatures
+            | Setting::TerminalFontFeatures
+            | Setting::ExternalTerminal
+            | Setting::GitWorktreeRoot
+            | Setting::VimLeader
             | Setting::GitPath
             | Setting::LatexPath
             | Setting::DebugAdapter(_)
@@ -276,6 +317,7 @@ impl Setting {
             | Setting::EditorRulers
             | Setting::WordSeparators
             | Setting::FilesExclude
+            | Setting::FilesFallbackEncodings
             | Setting::AiBaseUrl
             | Setting::AiModel
             | Setting::AiReasoningEffort
@@ -291,9 +333,12 @@ impl Setting {
             | Setting::Language
             | Setting::BackgroundImage
             | Setting::BackgroundFit
+            | Setting::MarkdownDefaultView
             | Setting::TextWidth
             | Setting::SplitPreviewPosition
             | Setting::OutlinePosition
+            | Setting::OpenEditorsPosition
+            | Setting::FilesEncoding
             | Setting::DefaultLanguage
             | Setting::Zoom
             | Setting::RenderWhitespace
@@ -317,6 +362,8 @@ impl Setting {
             | Setting::TerminalRightClick
             | Setting::GitOpenWorktree
             | Setting::GitLogPlacement
+            | Setting::LspEnabled
+            | Setting::DebugEnabled
             | Setting::GitPullMode
             | Setting::StartupView
             | Setting::PdfZoom
@@ -327,6 +374,8 @@ impl Setting {
             | Setting::Keymap => SettingControl::Choice,
             Setting::AddLanguage
             | Setting::AddFixLanguage
+            | Setting::AddDebugAdapter
+            | Setting::AddDebugLanguage
             | Setting::AddAiHeader
             | Setting::AddRemoteEnv
             | Setting::AddHostEnv
@@ -377,7 +426,9 @@ impl Setting {
             | Setting::PluginRun(..)
             | Setting::PluginLog(_)
             | Setting::CommunityPlugin(_) => SettingControl::Button,
-            Setting::OpenConfig
+            Setting::ConfigKey(_)
+            | Setting::ProjectConfigKey(_)
+            | Setting::OpenConfig
             | Setting::OpenProjectConfig
             | Setting::DefaultApps
             | Setting::ExportSettings
@@ -393,7 +444,7 @@ impl Setting {
 pub enum SettingControl {
     /// 字体名输入框。
     Font,
-    /// 加减数值。
+    /// 可直接输入或用加减按钮调整的数值。
     Stepper,
     /// 外观（跟随系统、浅色、深色）的缩略图，在名称右边。
     Themes,
@@ -494,13 +545,18 @@ pub(super) fn segmented_width() -> f32 {
 
 /// 返回一行中控件的位置：靠右、垂直居中；主题缩略图占满控件区的高度。
 pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
+    // 插件的文本值始终显示为输入框，编辑前后保持相同的位置和宽度。
+    let plugin_input = matches!(setting, Setting::PluginValue(..)) && setting.is_text_field();
     let (w, h) = match setting.control() {
         // 「添加请求头…」「添加变量…」输入时排在组内，换成与命令同宽的输入框。
         SettingControl::Action
             if editing
                 && matches!(
                     setting,
-                    Setting::AddAiHeader | Setting::AddRemoteEnv | Setting::AddHostEnv
+                    Setting::AddAiHeader
+                        | Setting::AddRemoteEnv
+                        | Setting::AddHostEnv
+                        | Setting::AddDebugAdapter
                 ) =>
         {
             (SETTINGS_COMMAND_W, SETTINGS_CONTROL_H)
@@ -514,15 +570,17 @@ pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
         }
         // 需要填写参数或地址的命令项在编辑时换成较宽的输入框。
         SettingControl::Command
-            if editing
-                && matches!(
-                    setting,
-                    Setting::FormatCommand(_)
-                        | Setting::FixCommand(_)
-                        | Setting::LspCommand(..)
-                        | Setting::DebugAdapter(_)
-                        | Setting::Proxy
-                ) =>
+            if plugin_input
+                || editing
+                    && matches!(
+                        setting,
+                        Setting::FormatCommand(_)
+                            | Setting::FixCommand(_)
+                            | Setting::LspCommand(..)
+                            | Setting::DebugLanguage(_)
+                            | Setting::DebugAdapter(_)
+                            | Setting::Proxy
+                    ) =>
         {
             (SETTINGS_COMMAND_W, SETTINGS_CONTROL_H)
         }
@@ -548,7 +606,15 @@ pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
         }
         SettingControl::Button => (SETTINGS_BUTTON_W, SETTINGS_CONTROL_H),
         SettingControl::Switch => (SETTINGS_SWITCH_W, SETTINGS_SWITCH_H),
-        SettingControl::Stepper => (SETTINGS_STEP_W * 2.0 + SETTINGS_VALUE_W, SETTINGS_CONTROL_H),
+        SettingControl::Stepper => {
+            // 回滚行数最多七位，按键映射超时和对比度最多五个字符。
+            let width = match setting {
+                Setting::TerminalScrollback => SETTINGS_VALUE_W * 2.0,
+                Setting::VimTimeoutLen | Setting::TerminalMinimumContrast => SETTINGS_VALUE_W * 1.5,
+                _ => SETTINGS_VALUE_W,
+            };
+            (SETTINGS_STEP_W * 2.0 + width, SETTINGS_CONTROL_H)
+        }
         // 没有名称（组标题就是名称），缩略图排满整行。
         SettingControl::ThemeList => {
             return row.inset(SETTINGS_INSET, THEME_GRID_PAD);
@@ -562,7 +628,9 @@ pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
         SettingControl::Choice | SettingControl::Link | SettingControl::Stepper => {
             SETTINGS_GLYPH_PAD
         }
-        SettingControl::Font | SettingControl::Command if !editing => SETTINGS_GLYPH_PAD,
+        SettingControl::Font | SettingControl::Command if !editing && !plugin_input => {
+            SETTINGS_GLYPH_PAD
+        }
         // 已安装插件行和插件设置页标题行的开关左移，行末留给操作菜单「⋯」。
         _ if matches!(setting, Setting::Plugin(_) | Setting::PluginHeader(_)) => {
             -(SETTINGS_CONTROL_H + SETTINGS_INSET)
@@ -729,8 +797,10 @@ pub(super) fn row_height(
             theme_grid_height(count, (row.w - SETTINGS_INSET * 2.0).max(0.0))
         }
         SettingControl::Command
-            if !matches!(setting, Setting::TerminalShell | Setting::HostShell)
-                && !setting.is_text_field() =>
+            if !matches!(
+                setting,
+                Setting::TerminalShell | Setting::HostShell | Setting::DebugLanguage(_)
+            ) && !setting.is_text_field() =>
         {
             SETTINGS_ROW_TALL
         }

@@ -49,26 +49,82 @@ fn finish(app: &mut App, stdout: &str) {
     app.finish_background_plugin_command(done);
 }
 
+/// 插件显示页面或后台命令输出到达时，都不能提交文件树里尚未输完的名字。
 #[test]
-fn replace_selection_is_one_undo_step_and_drops_output_when_the_document_changes() {
-    let dir = search_folder("plugin-replace-selection");
-    let path = dir.join("transform.txt");
-    winc_backend::fs::write(&path, "a cafe z").unwrap();
+fn plugin_results_do_not_submit_a_partial_rename() {
+    let dir = sample_folder("plugin-results-rename");
+    let path = dir.join("short.rs");
     let mut app = app_with(&path, false);
     enable(
         &mut app,
         &dir,
-        r#"[
-        {"id":"transform","title":"Transform","command":"tool","in":"background",
-         "stdin":"selection","output":"replaceSelection","save":"file"}
-    ]"#,
+        r#"[{"id":"report","title":"Report","command":"tool","in":"background",
+            "output":{"to":"newDocument","split":"right"}}]"#,
+    );
+    assert!(app.run_plugin_command(0));
+    app.code_fake_start("acme.a", "test");
+    app.code_fake_file_page("acme.a", "results", &[]);
+    app.code_interacted("acme.a");
+    let original = app.editor.active().unwrap().id;
+    app.start_rename(&path);
+    let input = app.panels.name_input.as_mut().unwrap();
+    input.field.set_text("par");
+
+    let params = Json::object([("page", text("results"))]);
+    app.code_message("acme.a", &request(text("show"), "winc/showPage", params));
+    let reply = reply_to(&mut app, "show", std::time::Duration::from_secs(1)).unwrap();
+    assert_eq!(
+        reply.get("error").unwrap().get("code"),
+        Some(&Json::Number(-32010.0))
+    );
+    app.code_fake_grants("acme.a", &[Permission::AllFiles]);
+    app.code_interacted("acme.a");
+    let open = Json::object([
+        ("path", text(path.to_str().unwrap())),
+        ("beside", Json::Bool(true)),
+    ]);
+    app.code_message("acme.a", &notification("winc/openFile", open));
+    assert!(!app.editor.panes.is_split());
+    finish(&mut app, "result");
+    assert!(path.is_file());
+    assert_eq!(app.panels.name_input.as_ref().unwrap().field.text(), "par");
+    assert_eq!(app.editor.active().unwrap().id, original);
+    let output = app.editor.tabs().last().unwrap();
+    assert_eq!(output.text().rope().unwrap(), "result");
+    delete_for_test(&dir).unwrap();
+}
+
+#[test]
+fn replace_selection_is_one_undo_step_and_drops_output_when_the_document_changes() {
+    let dir = search_folder("plugin-replace-selection");
+    let path = dir.join("transform.md");
+    winc_backend::fs::write(&path, "a cafe z").unwrap();
+    let mut app = app_with(&path, false);
+    enable_with(
+        &mut app,
+        &dir,
+        r#"{
+            "commands":[{"id":"transform","title":"Transform","command":"tool","in":"background",
+                         "stdin":"selection","output":"replaceSelection","save":"file"}],
+            "menus":[{"command":"commands.transform","where":["selection"]}]
+        }"#,
     );
 
     let selection = winc_core::Selection::new(2, 6);
     app.editor.active_mut().unwrap().selection = selection;
     app.run(winc_editor::Command::Insert("café".to_owned()));
+    app.set_preview_mode(winc_editor::PreviewMode::Preview);
     app.editor.active_mut().unwrap().selection = selection;
-    assert!(app.run_plugin_command(0));
+    let target = MenuTarget::markdown(&app, None).unwrap();
+    let transform = MenuCommand::PluginContribution(0);
+    app.open_context_menu(target.clone(), (10.0, 10.0));
+    app.editor.active_mut().unwrap().selection = winc_core::Selection::new(0, 1);
+    app.run_menu_command(transform);
+    assert!(app.plugin_runtime.command_runs.background.is_empty());
+
+    app.editor.active_mut().unwrap().selection = selection;
+    app.open_context_menu(target, (10.0, 10.0));
+    app.run_menu_command(transform);
     assert_eq!(winc_backend::fs::read_to_string(&path).unwrap(), "a café z");
     assert_eq!(
         app.plugin_runtime.command_runs.background[0].command.input,
