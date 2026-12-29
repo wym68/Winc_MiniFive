@@ -1,10 +1,12 @@
 //! 源码与外部编译的 PDF 之间的跳转：读取已打开的 PDF 旁边的 `SyncTeX` 文件，按其中记录的输入文件
-//! 确定 `.tex` 与 PDF 的对应关系。
+//! 确定 `.tex` 与 PDF 的对应关系。`SyncTeX` 只记录到行，到了那几行后按前后的文字找出所点的词
+//! （见 [`words`]）。
 //!
 //! 读取、解析和查询在后台进行，每次跳转前核对文件是否改变，外部重新编译后使用新的对照。Winc 自己
 //! 编译的预览见 [`super::latex`]。
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
@@ -12,11 +14,24 @@ use winc_backend::fs::{self, Stamp};
 use winc_core::Lines;
 use winc_editor::{DocumentId, PreviewKind, PreviewMode, Unsupported};
 use winc_i18n::t;
+use winc_preview::pdf::Document;
 use winc_preview::synctex::Synctex;
 use winit::keyboard::ModifiersState;
 
+use super::pdf::At;
 use crate::app::tickets::Tickets;
 use crate::app::{App, UserEvent};
+
+mod words;
+
+use words::{Passage, Spot};
+
+/// 源码的一行最多在 PDF 的几页中查找：浮动体和页眉的记录可以离正文很远。
+const MAX_PAGES: usize = 3;
+/// 文字的外框与 `SyncTeX` 记录的基线之间允许的误差（bp）。
+const SLACK: f32 = 2.0;
+/// 源码中看前后各几行：一段分成几行写时，其中的文字常记在相邻的行上。
+const NEAR_LINES: usize = 5;
 
 /// 读好的一份对照，和读取时文件的大小、修改时间。
 #[derive(Clone)]
@@ -31,10 +46,10 @@ type Pdf = (PathBuf, Option<Loaded>);
 
 /// 一次查询的结果。
 enum Answer {
-    /// PDF 的路径、页（从 0 起）和离页顶的距离（bp）。
-    Pdf(PathBuf, usize, f32),
-    /// 源文件的路径和行（从 1 起）。
-    Source(PathBuf, usize),
+    /// PDF 的路径、页（从 0 起）、离页顶的距离（bp）和要选中的文字。
+    Pdf(PathBuf, usize, f32, Option<(At, At)>),
+    /// 源文件的路径、行（从 1 起）和所点的词。
+    Source(PathBuf, usize, Option<Spot>),
     /// PDF 旁边没有可读的 `SyncTeX` 文件。
     NoSynctex,
     /// 打开的 PDF 都不包含这个源文件。
@@ -114,8 +129,65 @@ fn input_of(map: &Synctex, source: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-/// 在 `pdfs` 中依次查找源文件 `source` 第 `line` 行（从 1 起）的位置。
-fn find_pdf(source: &Path, line: usize, pdfs: &[Pdf]) -> Answer {
+/// 在 `pdf` 中查找源码的一行所在的文字，返回（页，离页顶的距离，页内的字符范围）：`spot` 在其中时
+/// 是对应的词，否则是第一行。`first` 是这一行最先出现的（页，横，纵），`rows` 是它占的各行。
+///
+/// 读不出文字时返回 `None`。
+fn find_text(
+    pdf: &Path,
+    first: (usize, f32, f32),
+    rows: &[(usize, f32)],
+    spot: Option<&Spot>,
+) -> Option<(usize, f32, Range<usize>)> {
+    // Windows 上按路径打开时占用文件，外部无法重新编译。
+    let document = match cfg!(windows) {
+        true => winc_preview::pdf::read(pdf).and_then(|bytes| Document::from_bytes(&bytes)),
+        false => Document::open(pdf),
+    };
+    let document = document.ok()?;
+    let (page, h, v) = first;
+    let size = *document.pages().get(page)?;
+    let last = (rows.last().map_or(page, |row| row.0)).clamp(page, page + MAX_PAGES - 1);
+    let end = (last + 1).min(document.pages().len());
+    let texts = document.text_source()?.read(page..end).ok()?;
+
+    let mut best: Option<(usize, usize, f32, Range<usize>)> = None;
+    for ((page, text), size) in (page..).zip(&texts).zip(&document.pages()[page..end]) {
+        let height = size.height as f32;
+        let on_row = |at: usize| {
+            text.areas(at..at + 1).iter().any(|area| {
+                let around = area.top * height - SLACK..area.bottom * height + SLACK;
+                rows.iter().any(|(p, v)| *p == page && around.contains(v))
+            })
+        };
+        let found = spot
+            .and_then(|spot| Passage::page(text.text()).find(spot, |at| on_row(at).then_some(0)));
+        if let Some((same, range)) = found
+            && best.as_ref().is_none_or(|(most, ..)| same > *most)
+            && let Some(area) = text.areas(range.clone()).first()
+        {
+            best = Some((same, page, area.bottom * height, range));
+        }
+    }
+    if let Some((_, page, v, range)) = best {
+        return Some((page, v, range));
+    }
+    // 找不到词：取基线处离记录的位置最近的一行。
+    let text = texts.first()?;
+    let (x, y) = (h / size.width as f32, v / size.height as f32);
+    let slack = SLACK / size.height as f32;
+    let nearest = (0..text.len())
+        .filter_map(|at| {
+            let area = *text.areas(at..at + 1).first()?;
+            let level = (area.top - slack..area.bottom + slack).contains(&y);
+            level.then_some(((area.left - x).abs(), at))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))?;
+    Some((page, v, text.line_at(nearest.1)))
+}
+
+/// 在 `pdfs` 中依次查找源文件 `source` 第 `line` 行（从 1 起）中 `spot` 的位置。
+fn find_pdf(source: &Path, line: usize, spot: Option<&Spot>, pdfs: &[Pdf]) -> Answer {
     let mut failure = Answer::NoSynctex;
     for (pdf, loaded) in pdfs {
         let Some(loaded) = loaded else {
@@ -127,21 +199,34 @@ fn find_pdf(source: &Path, line: usize, pdfs: &[Pdf]) -> Answer {
             }
             continue;
         };
-        if let Some((page, _, v)) = loaded.map.forward(&input, line) {
-            return Answer::Pdf(pdf.clone(), page, v);
+        if let Some(first @ (page, _, v)) = loaded.map.forward(&input, line) {
+            let rows = loaded.map.rows(&input, line);
+            return match find_text(pdf, first, &rows, spot) {
+                Some((page, v, Range { start, end })) => {
+                    Answer::Pdf(pdf.clone(), page, v, Some(((page, start), (page, end))))
+                }
+                None => Answer::Pdf(pdf.clone(), page, v, None),
+            };
         }
         failure = Answer::NoPlace;
     }
     failure
 }
 
-/// 查找 PDF 第 `page` 页（从 0 起）(`h`, `v`) 处（bp）的源码。
-fn find_source((page, h, v): (usize, f32, f32), pdfs: &[Pdf]) -> Answer {
+/// `text` 中第 `line` 行（从 0 起）和前后各 [`NEAR_LINES`] 行的文字，以及它的起点。
+fn lines_around(text: &impl Lines, line: usize) -> (Passage, usize) {
+    let start = text.line_start(line.saturating_sub(NEAR_LINES));
+    let end = text.line_end((line + NEAR_LINES).min(text.line_count() - 1));
+    (Passage::source(&text.substring(start, end)), start)
+}
+
+/// 查找 PDF 第 `page` 页（从 0 起）(`h`, `v`) 处（bp）的源码，`spot` 是那里的词。
+fn find_source((page, h, v): (usize, f32, f32), spot: Option<Spot>, pdfs: &[Pdf]) -> Answer {
     let Some(loaded) = pdfs.first().and_then(|(_, loaded)| loaded.as_ref()) else {
         return Answer::NoSynctex;
     };
     match loaded.map.inverse(page, h, v) {
-        Some((file, line)) if fs::is_file(&file) => Answer::Source(file, line),
+        Some((file, line)) if fs::is_file(&file) => Answer::Source(file, line, spot),
         _ => Answer::NoSource,
     }
 }
@@ -215,7 +300,10 @@ impl App {
         let Some(doc) = self.editor.active() else {
             return false;
         };
-        let line = doc.text().pos_to_line_col(pos).0 + 1;
+        let line = doc.text().pos_to_line_col(pos).0;
+        let (passage, start) = lines_around(doc.text(), line);
+        let spot = passage.spot_at(pos - start);
+        let line = line + 1;
         if self.latex_pdf_from_source(&source, line) {
             return true;
         }
@@ -223,21 +311,30 @@ impl App {
         if pdfs.is_empty() {
             return false;
         }
-        self.query_synctex(pdfs, move |pdfs| find_pdf(&source, line, pdfs));
+        self.query_synctex(pdfs, move |pdfs| {
+            find_pdf(&source, line, spot.as_ref(), pdfs)
+        });
         true
     }
 
     /// 从当前 PDF 标签的窗口坐标 (`x`, `y`) 跳到源码。
     pub(in crate::app) fn synctex_from_pdf(&mut self, x: f32, y: f32) {
         if let (Some(pdf), Some(at)) = (self.local_pdf(), self.preview.pdf.point_at(x, y)) {
-            self.source_from_pdf(pdf, at);
+            let word = self.preview.pdf.char_at(x, y);
+            let spot = word.and_then(|(text, at)| Passage::page(text).spot_at(at));
+            self.source_from_pdf(pdf, at, spot);
         }
     }
 
-    /// 跳到 `pdf` 上 `at`（页、横、纵）处的源码。
-    pub(in crate::app) fn source_from_pdf(&mut self, pdf: PathBuf, at: (usize, f32, f32)) {
+    /// 跳到 `pdf` 上 `at`（页、横、纵）处的源码，`spot` 是那里的词。
+    pub(in crate::app) fn source_from_pdf(
+        &mut self,
+        pdf: PathBuf,
+        at: (usize, f32, f32),
+        spot: Option<Spot>,
+    ) {
         let known = self.preview.synctex.known.get(&pdf).cloned();
-        self.query_synctex(vec![(pdf, known)], move |pdfs| find_source(at, pdfs));
+        self.query_synctex(vec![(pdf, known)], move |pdfs| find_source(at, spot, pdfs));
     }
 
     /// 在后台核对 `pdfs` 的对照，用 `find` 查询后送回结果。
@@ -290,14 +387,19 @@ impl App {
     /// 跳到查询的结果，没有结果时在状态栏说明原因。
     fn follow_synctex(&mut self, answer: Answer) {
         match answer {
-            Answer::Pdf(path, page, v) => {
+            Answer::Pdf(path, page, v, marked) => {
                 // 查询期间关闭了的 PDF 不再打开。
                 if self.show_tab(&path) {
                     self.preview.pdf.goto = Some((path, page, v));
+                    self.when_loaded(move |app| {
+                        // 预览换到这个文件时丢弃选区，因此先换。
+                        app.advance_pdf();
+                        app.preview.pdf.text.selection = marked;
+                    });
                     self.request_redraw();
                 }
             }
-            Answer::Source(file, line) => {
+            Answer::Source(file, line, spot) => {
                 let file = self.editor.document_path(&file);
                 if !self.show_tab(&file) {
                     self.leave_pdf_pane();
@@ -311,11 +413,28 @@ impl App {
                     }
                 });
                 self.show_source_line(&file, line);
+                if let Some(spot) = spot {
+                    self.when_loaded(move |app| app.select_spot(line, &spot));
+                }
             }
             Answer::NoSynctex => self.flash(t!("synctex-missing")),
             Answer::NoPdf => self.flash(t!("synctex-no-pdf")),
             Answer::NoPlace => self.flash(t!("synctex-no-place")),
             Answer::NoSource => self.flash(t!("synctex-no-source")),
+        }
+    }
+
+    /// 在当前源码第 `line` 行（从 1 起）附近选中与 `spot` 对应的词，找不到时不改变光标。
+    fn select_spot(&mut self, line: usize, spot: &Spot) {
+        let Some(doc) = self.editor.active() else {
+            return;
+        };
+        let text = doc.text();
+        let line = line.saturating_sub(1).min(text.line_count() - 1);
+        let (passage, start) = lines_around(text, line);
+        let distance = |at: usize| Some(text.line_of(start + at).abs_diff(line));
+        if let Some((_, range)) = passage.find(spot, distance) {
+            self.select(start + range.start, start + range.end);
         }
     }
 

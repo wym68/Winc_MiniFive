@@ -1,6 +1,6 @@
 //! 源码与外部编译的 PDF 之间跳转的测试。PDF 的内容是假的：匹配和查询不依赖 PDF 渲染。
 
-use winc_preview::pdf::PageSize;
+use winc_preview::pdf::{PageSize, PageText};
 
 use super::*;
 
@@ -51,6 +51,13 @@ fn double_click_line(app: &mut App, line: usize) {
 fn double_clicks_lead_from_source_to_external_pdf_and_back() {
     let (tex, out) = project("synctex-jump");
     let (pdf, synctex) = (out.join("paper.pdf"), out.join("paper.synctex"));
+    // 每行都有 `text`，第 15 行的前面多一个词。
+    let lines = [
+        "text\n".repeat(14),
+        "one text\n".to_owned(),
+        "text\n".repeat(5),
+    ];
+    std::fs::write(&tex, lines.concat()).unwrap();
     std::fs::write(&pdf, "%PDF-1.4\n").unwrap();
     std::fs::write(&synctex, sample(&tex, 12)).unwrap();
     let mut app = app_with(&tex, false);
@@ -80,16 +87,35 @@ fn double_clicks_lead_from_source_to_external_pdf_and_back() {
     let expected = rects[1].y + rects[1].h / 2.0 - area.h / 3.0;
     assert!((view.scroll - expected).abs() < 1.0);
 
-    // PDF 到源码：双击刚才跳到的位置。
+    // PDF 到源码：双击刚才跳到的位置，选中对应的词。
+    let word = |text: &str, left: u32| {
+        let area = format!(
+            "xMin=\"{left}\" yMin=\"390\" xMax=\"{}\" yMax=\"405\"",
+            left + 40
+        );
+        format!("<word {area}>{text}</word>\n")
+    };
+    let line = "<line xMin=\"230\" yMin=\"390\" xMax=\"320\" yMax=\"405\">\n";
+    let words = word("one", 230) + &word("text", 280);
+    let output = format!("<page >\n</page>\n<page >\n{line}{words}</line>\n</block>\n</page>\n");
+    view.fill_text_for_test(PageText::parse(&output, &[page, page]).unwrap());
     let at = (area.x + area.w / 2.0, area.y + area.h / 3.0);
     shift_double_click(&mut app, at);
     assert_eq!((active_path(&app), caret_line(&app)), (tex.clone(), 14));
+    let source = app.editor.active().unwrap();
+    let start = source.text().line_start(14);
+    assert_eq!(
+        source.selection,
+        winc_core::Selection::new(start + 4, start + 8)
+    );
 
-    // 重新编译后使用新的对照。
+    // 重新编译后使用新的对照；没有页面文字时到行首。
     std::fs::write(&synctex, sample(&tex, 5)).unwrap();
-    app.source_from_pdf(pdf, (0, 10.0, 41.0));
+    app.source_from_pdf(pdf, (0, 10.0, 41.0), None);
     app.wait_for_synctex();
     assert_eq!((active_path(&app), caret_line(&app)), (tex, 4));
+    let source = app.editor.active().unwrap();
+    assert_eq!(source.selection.head, source.text().line_start(4));
 }
 
 #[test]

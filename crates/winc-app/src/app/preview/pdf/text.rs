@@ -77,14 +77,17 @@ impl Text {
         };
     }
 
-    /// 启动读取线程，从 `source` 读取 `count` 页文档的文字，每批的结果交给 `done`。
+    /// 启动读取线程，从 `source` 读取 `count` 页文档的文字，每批的结果交给 `done`。选区保留：从源码
+    /// 跳来时，要选中的文字在文档打开之前就已设好。
     pub(super) fn start(
         &mut self,
         source: Option<TextSource>,
         count: usize,
         done: impl Fn(Range<usize>, Result<Vec<PageText>, String>) + Send + 'static,
     ) {
+        let selection = self.selection;
         self.clear();
+        self.selection = selection;
         self.enabled = source.is_some();
         self.count = count;
         let Some(source) = source else {
@@ -218,6 +221,14 @@ impl PdfPreview {
             page,
             text.offset_at((cx - rect.x) / rect.w, (cy - rect.y) / rect.h),
         ))
+    }
+
+    /// 窗口坐标 (`x`, `y`) 处的字符：所在页的文字和页内的偏移。不在文字上，或那一页还没有读出时为
+    /// `None`。
+    pub(in crate::app) fn char_at(&self, x: f32, y: f32) -> Option<(&str, usize)> {
+        let (page, x, y) = self.page_at(x, y)?;
+        let text = self.text.pages.get(&page)?;
+        Some((text.text(), text.char_at(x, y)?))
     }
 }
 
