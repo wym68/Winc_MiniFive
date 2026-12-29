@@ -3,6 +3,8 @@
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
+mod rows;
+
 /// 1 个 PostScript 点（bp）是多少 TeX 的 sp。
 const SP_PER_BP: f64 = 65781.76;
 /// 读入的对照最大的字节数（解压后）。

@@ -425,6 +425,15 @@ impl PageText {
         (follows && beside).then(|| &self.blocks[before])
     }
 
+    /// 点 (`x`, `y`)（占页宽、页高的比例）处的字符的偏移，不在横排的词上时为 `None`。
+    pub fn char_at(&self, x: f32, y: f32) -> Option<usize> {
+        let on = |word: &&Word| !word.upright && word.area.distance(x, y) == (0.0, 0.0);
+        let word = self.words.iter().find(on)?;
+        let edges = self.edges(word);
+        let passed = edges[1..].iter().filter(|&&right| right < x).count();
+        Some((word.chars.start + passed).min(word.chars.end - 1))
+    }
+
     /// 点 (`x`, `y`)（占页宽、页高的比例）是否在文字上。
     pub fn is_over_text(&self, x: f32, y: f32) -> bool {
         (self.lines.iter()).any(|(area, _)| area.distance(x, y) == (0.0, 0.0))
