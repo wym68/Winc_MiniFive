@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 /// 比较时词的两侧各看多少个字符。
-const REACH: usize = 24;
+pub(super) const REACH: usize = 24;
 /// 汉字没有词的界限，找到所点的字后两侧最多各带上多少个相连的汉字。
 const HAN_REACH: usize = 3;
 

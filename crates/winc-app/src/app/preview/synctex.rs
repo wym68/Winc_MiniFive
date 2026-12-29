@@ -22,6 +22,7 @@ use super::pdf::At;
 use crate::app::tickets::Tickets;
 use crate::app::{App, UserEvent};
 
+mod copies;
 mod words;
 
 use words::{Passage, Spot};
@@ -199,6 +200,11 @@ fn find_pdf(source: &Path, line: usize, spot: Option<&Spot>, pdfs: &[Pdf]) -> An
             }
             continue;
         };
+        // 这一行没有自己的内容时，可能是从副本排出的。
+        let copy = spot
+            .filter(|_| loaded.map.rows(&input, line).is_empty())
+            .and_then(|spot| copies::copy_of(&loaded.map, pdf, spot));
+        let (input, line) = copy.unwrap_or((input, line));
         if let Some(first @ (page, _, v)) = loaded.map.forward(&input, line) {
             let rows = loaded.map.rows(&input, line);
             return match find_text(pdf, first, &rows, spot) {
@@ -222,11 +228,15 @@ fn lines_around(text: &impl Lines, line: usize) -> (Passage, usize) {
 
 /// 查找 PDF 第 `page` 页（从 0 起）(`h`, `v`) 处（bp）的源码，`spot` 是那里的词。
 fn find_source((page, h, v): (usize, f32, f32), spot: Option<Spot>, pdfs: &[Pdf]) -> Answer {
-    let Some(loaded) = pdfs.first().and_then(|(_, loaded)| loaded.as_ref()) else {
+    let Some((pdf, Some(loaded))) = pdfs.first() else {
         return Answer::NoSynctex;
     };
     match loaded.map.inverse(page, h, v) {
-        Some((file, line)) if fs::is_file(&file) => Answer::Source(file, line, spot),
+        Some((file, line)) if fs::is_file(&file) => {
+            let source = copies::source_of(&loaded.map, pdf, (&file, line), spot.as_ref());
+            let (file, line) = source.unwrap_or((file, line));
+            Answer::Source(file, line, spot)
+        }
         _ => Answer::NoSource,
     }
 }

@@ -118,6 +118,37 @@ fn double_clicks_lead_from_source_to_external_pdf_and_back() {
     assert_eq!(source.selection.head, source.text().line_start(4));
 }
 
+/// 模板把摘要写进 `paper.abs` 再读回来排版，位置都记在这个副本上：两个方向仍对应到 `.tex`。
+#[test]
+fn an_abstract_typeset_from_a_copy_leads_to_the_source() {
+    let (tex, out) = project("synctex-copy");
+    let (pdf, copy) = (out.join("paper.pdf"), out.join("paper.abs"));
+    let words = "Small engines drive the pumps that move water through the valley\n";
+    let lines = ["text\n".repeat(10), words.to_owned(), "text\n".repeat(9)];
+    std::fs::write(&tex, lines.concat()).unwrap();
+    std::fs::write(&copy, words).unwrap();
+    std::fs::write(&pdf, "%PDF-1.4\n").unwrap();
+    let records = format!(
+        "SyncTeX Version:1\nInput:1:{}\nInput:2:{}\nMagnification:1000\nUnit:1\nX Offset:0\n\
+         Y Offset:0\nContent:\n{{1\nk1,2:657818,2631270:0\nk2,1:657818,26312704:0\n}}1\n",
+        tex.display(),
+        copy.display()
+    );
+    std::fs::write(out.join("paper.synctex"), records).unwrap();
+    let mut app = app_with(&tex, false);
+    app.open_path(&pdf);
+    assert!(app.show_tab(&tex));
+    paint(&mut app);
+
+    double_click_line(&mut app, 11);
+    let (path, page, v) = app.preview.pdf.goto.clone().unwrap();
+    assert_eq!((path, page, v.round()), (pdf.clone(), 0, 400.0));
+
+    app.source_from_pdf(pdf, (0, 10.0, 400.0), None);
+    app.wait_for_synctex();
+    assert_eq!((active_path(&app), caret_line(&app)), (tex, 10));
+}
+
 #[test]
 fn the_pdf_built_from_the_source_is_chosen() {
     let (tex, out) = project("synctex-choose");
