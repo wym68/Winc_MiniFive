@@ -244,6 +244,7 @@ impl Setting {
             | S::BackgroundImage
             | S::BackgroundFit
             | S::BackgroundOpacity
+            | S::WindowBackgroundOpacity
             | S::NewTheme(_)
             | S::ImportTheme
             | S::ThemePreview

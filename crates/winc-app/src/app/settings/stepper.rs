@@ -211,6 +211,12 @@ impl App {
                 Config::BACKGROUND_OPACITY_RANGE,
                 Decimal(OPACITY_STEP),
             ),
+            Setting::WindowBackgroundOpacity => (
+                (self.config.ui_window_background_opacity)
+                    .unwrap_or(Config::WINDOW_BACKGROUND_OPACITY),
+                Config::WINDOW_BACKGROUND_OPACITY_RANGE,
+                Decimal(OPACITY_STEP),
+            ),
             Setting::TerminalSize => (
                 ViewFonts::of(&self.config).terminal,
                 Config::EDITOR_SIZE_RANGE,
@@ -301,7 +307,8 @@ impl App {
         })
     }
 
-    /// 返回数值设置当前的显示值，以及是否已到范围的下限、上限（到限的一侧按钮变淡）。
+    /// 返回数值设置当前的显示值，以及是否已到范围的下限、上限（到限的一侧按钮变淡）；停用的设置
+    /// 两侧都按到限处理。
     pub(crate) fn setting_value(&self, setting: Setting) -> (String, bool, bool) {
         let Some(number) = self.stepper_number(setting) else {
             return (String::new(), true, true);
@@ -312,10 +319,11 @@ impl App {
         } else {
             number.text(value)
         };
+        let disabled = self.settings.listed.disabled(setting);
         (
             text,
-            value <= *number.range.start(),
-            value >= *number.range.end(),
+            disabled || value <= *number.range.start(),
+            disabled || value >= *number.range.end(),
         )
     }
 
@@ -392,6 +400,9 @@ impl App {
 
     /// 将设置调大（`up` 为 `true`）或调小一档，并写回配置。
     pub(in crate::app) fn settings_adjust(&mut self, setting: Setting, up: bool) {
+        if self.settings.listed.disabled(setting) {
+            return;
+        }
         if let Some(number) = self.stepper_number(setting) {
             if matches!(&self.settings.error, Some((s, _)) if *s == setting) {
                 self.settings.error = None;
@@ -437,6 +448,9 @@ impl App {
                 self.apply_fonts().ok();
             }
             Setting::BackgroundOpacity => self.config.ui_background_opacity = Some(next),
+            Setting::WindowBackgroundOpacity => {
+                self.config.ui_window_background_opacity = Some(next);
+            }
             Setting::TerminalSize => {
                 self.config.terminal_size = Some(next);
                 self.apply_font_sizes();

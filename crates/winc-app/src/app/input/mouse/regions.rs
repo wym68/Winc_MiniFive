@@ -166,7 +166,8 @@ impl App {
         let editing = self.settings.editing.as_ref().map(|(s, _)| *s);
         let icon = match part {
             Some(SettingsPart::Field(s))
-                if matches!(s.control(), SettingControl::Font | SettingControl::Stepper)
+                if !self.settings.listed.disabled(s)
+                    && matches!(s.control(), SettingControl::Font | SettingControl::Stepper)
                     || editing == Some(s) =>
             {
                 CursorIcon::Text

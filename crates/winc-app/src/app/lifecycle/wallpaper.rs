@@ -148,9 +148,36 @@ fn fit_of(fit: BackgroundFit) -> WallpaperFit {
 }
 
 impl App {
-    /// 当前是否正在显示窗口背景图。
+    /// 窗口背景是否不是单一的底色：正在显示背景图，或背景透明而透出窗口后面的内容。此时不能用
+    /// 底色遮盖或渐隐。
     pub(crate) fn has_wallpaper(&self) -> bool {
-        self.appearance.wallpaper.shown.is_some()
+        self.appearance.wallpaper.shown.is_some() || self.window_opacity().is_some()
+    }
+
+    /// 窗口背景的不透明度（0–1）；窗口不透明时为 `None`。
+    ///
+    /// 独立设置窗口始终不透明。测量时也不透明，测量结果不随用户的配置变化。
+    pub(crate) fn window_opacity(&self) -> Option<f32> {
+        let percent = (self.config.ui_window_background_opacity)
+            .filter(|&percent| percent < Config::WINDOW_BACKGROUND_OPACITY)?;
+        (self.appearance.window_opacity_supported
+            && !self.is_settings_window()
+            && !self.frame.bench.silent())
+        .then_some(percent / 100.0)
+    }
+
+    /// 让渲染器和窗口的透明状态与配置一致；每帧绘制前调用。
+    ///
+    /// 窗口不透明时不保留透明通道，绘制与没有这项设置时相同。
+    pub(in crate::app) fn sync_window_opacity(&self, renderer: &mut Renderer) {
+        let opacity = self.window_opacity();
+        if renderer.is_transparent() != opacity.is_some() {
+            renderer.set_transparent(opacity.is_some());
+            if let Some(window) = &self.window.handle {
+                window.set_transparent(opacity.is_some());
+            }
+        }
+        renderer.set_background_opacity(opacity);
     }
 
     /// 配置的背景图由什么生成；没有配置，或不透明度为 0（图片不可见）时为 `None`。

@@ -169,7 +169,12 @@ fn appearance(listed: &Listed) -> Vec<Section> {
         group(t!("settings-group-scrolling"), scrolling),
         group(
             t!("settings-group-background"),
-            vec![S::BackgroundImage, S::BackgroundFit, S::BackgroundOpacity],
+            vec![
+                S::WindowBackgroundOpacity,
+                S::BackgroundImage,
+                S::BackgroundFit,
+                S::BackgroundOpacity,
+            ],
         ),
     ]
 }

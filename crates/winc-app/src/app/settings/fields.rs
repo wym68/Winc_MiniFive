@@ -6,6 +6,9 @@ use crate::credentials::AppSecret;
 impl App {
     /// 开始编辑文本或数值设置，输入框中是当前的设置并全选，直接键入即替换。
     pub(in crate::app) fn settings_start_editing(&mut self, setting: Setting) {
+        if self.settings.listed.disabled(setting) {
+            return;
+        }
         if matches!(&self.settings.editing, Some((s, _)) if *s == setting) {
             self.set_focus(Focus::Setting);
             return;

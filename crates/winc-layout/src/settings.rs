@@ -242,6 +242,8 @@ pub enum Setting {
     BackgroundFit,
     /// 背景图片的不透明度（`ui.backgroundOpacity`）。
     BackgroundOpacity,
+    /// 窗口背景的不透明度（`ui.windowBackgroundOpacity`）。
+    WindowBackgroundOpacity,
     /// 文件树把连续的单子目录合并显示为一行。
     CompactFolders,
     /// 文件树的排序方式（`tree.sortOrder`）。

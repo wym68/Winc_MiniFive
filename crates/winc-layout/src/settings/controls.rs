@@ -146,6 +146,7 @@ impl Setting {
             | Setting::UiSize
             | Setting::FontWeight
             | Setting::BackgroundOpacity
+            | Setting::WindowBackgroundOpacity
             | Setting::TerminalSize
             | Setting::TerminalLineHeight
             | Setting::TerminalFontWeight

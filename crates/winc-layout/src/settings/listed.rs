@@ -83,6 +83,8 @@ pub struct Listed {
     pub ai_headers: Vec<&'static str>,
     /// 插件为某些语言开启了保存时格式化时「保存时格式化」一行的说明。
     pub format_on_save_note: Option<String>,
+    /// 当前平台不支持窗口背景透明：这项设置停用，说明换成原因。
+    pub window_opacity_unsupported: bool,
     /// 打开的目录所在的远端主机（连接时输入的写法），在本机时为 `None`。为 `Some` 时远程页列出
     /// 这台主机的设置，格式化页和语言服务器页编辑这台主机的命令。
     pub remote_host: Option<&'static str>,
@@ -240,6 +242,11 @@ impl Listed {
             .any(|(language, name)| *language == id && name.to_lowercase().contains(query)))
     }
 
+    /// 设置项 `setting` 在当前平台上是否停用：仍显示配置中的值，但不能修改。
+    pub fn disabled(&self, setting: Setting) -> bool {
+        setting == Setting::WindowBackgroundOpacity && self.window_opacity_unsupported
+    }
+
     /// 返回设置项 `setting` 的说明。「保存时格式化」有随插件变化的说明时用它；已信任仓库显示完整路径。
     pub fn description(&self, setting: Setting) -> Option<Cow<'_, str>> {
         match (setting, &self.format_on_save_note) {
@@ -248,6 +255,9 @@ impl Listed {
                 .git_trusted_repos
                 .get(i)
                 .map(|(_, path)| Cow::Borrowed(path.as_str())),
+            (Setting::WindowBackgroundOpacity, _) if self.window_opacity_unsupported => Some(
+                Cow::Borrowed(t!("settings-window-background-opacity-unsupported")),
+            ),
             _ => setting.description(),
         }
     }

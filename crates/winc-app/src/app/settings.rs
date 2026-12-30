@@ -318,6 +318,7 @@ impl App {
                 )
             })
             .collect();
+        self.settings.listed.window_opacity_unsupported = !self.appearance.window_opacity_supported;
         self.settings.cache = None;
     }
 

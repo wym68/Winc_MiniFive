@@ -125,6 +125,7 @@ impl Setting {
             Setting::BackgroundImage => Some(t!("settings-background-image-desc")),
             Setting::BackgroundFit => Some(t!("settings-background-fit-desc")),
             Setting::BackgroundOpacity => Some(t!("settings-background-opacity-desc")),
+            Setting::WindowBackgroundOpacity => Some(t!("settings-window-background-opacity-desc")),
             Setting::RemoteImages => Some(t!("settings-remote-images-desc")),
             Setting::CursorStyle => Some(t!("settings-cursor-style-desc")),
             Setting::CursorBlinking => Some(t!("settings-cursor-blinking-desc")),

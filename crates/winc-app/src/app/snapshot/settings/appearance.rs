@@ -265,3 +265,29 @@ fn toggle_word_wrap_applies_per_pane_without_mutating_config() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 窗口背景只在受支持的平台上透明；不支持时窗口保持不透明，设置停用而配置的值不变。
+#[test]
+fn window_background_opacity_applies_only_where_it_is_supported() {
+    let transparent = |app: &mut App| {
+        paint(app);
+        app.frame.renderer.as_ref().unwrap().is_transparent()
+    };
+    let setting = Setting::WindowBackgroundOpacity;
+    let mut app = blank_app(true);
+    app.config.ui_window_background_opacity = Some(95.0);
+    assert!(!transparent(&mut app));
+    app.open_settings_local(crate::winc::SettingsTarget::Setting(setting));
+    click_part(&mut app, SettingsPart::Decrease(setting));
+    click_part(&mut app, SettingsPart::Field(setting));
+    assert!(app.settings.editing.is_none());
+    assert_eq!(app.config.ui_window_background_opacity, Some(95.0));
+
+    app.appearance.window_opacity_supported = true;
+    app.sync_settings_listed();
+    assert!(transparent(&mut app));
+    // 调到 100 时不再保留透明通道，绘制与没有这项设置时相同。
+    click_part(&mut app, SettingsPart::Increase(setting));
+    assert_eq!(app.config.ui_window_background_opacity, Some(100.0));
+    assert!(!transparent(&mut app));
+}

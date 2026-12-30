@@ -78,6 +78,13 @@ impl ApplicationHandler<UserEvent> for App {
                 MIN_HEIGHT,
             )
         };
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            use winit::platform::wayland::ActiveEventLoopExtWayland;
+            self.appearance.window_opacity_supported = event_loop.is_wayland();
+            // 独立设置窗口在建窗口之前已列出设置项。
+            self.settings.listed.window_opacity_unsupported = !event_loop.is_wayland();
+        }
         // 建窗口之前能定下的外观；X11、Wayland 上总能定下。
         let theme = forced_theme(&self.appearance.theme_choice).or_else(|| self.system_theme());
         let mut attributes = Window::default_attributes()
@@ -85,6 +92,7 @@ impl ApplicationHandler<UserEvent> for App {
             .with_inner_size(LogicalSize::new(width, height))
             .with_min_inner_size(LogicalSize::new(min_w, min_h))
             .with_theme(theme)
+            .with_transparent(self.window_opacity().is_some())
             .with_visible(false);
         if let Some((frame, position)) = frame {
             // Windows 上窗口在遮蔽之后最大化（见下文 `show_cloaked`）。

@@ -85,6 +85,7 @@ impl App {
                 themes,
                 themes_edited_at: None,
                 wallpaper: Default::default(),
+                window_opacity_supported: false,
             },
             fonts,
             metrics,

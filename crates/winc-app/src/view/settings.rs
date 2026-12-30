@@ -1238,7 +1238,8 @@ fn draw_stepper(
         return caret;
     }
 
-    if app.settings.hover == Some(SettingsPart::Field(row.setting)) {
+    let disabled = app.settings.listed.disabled(row.setting);
+    if !disabled && app.settings.hover == Some(SettingsPart::Field(row.setting)) {
         frame.rect_clipped(parts.value, RADIUS_ROW, p.hover, clip);
     }
     // 带两位小数的数值或「不限制」可能比数值区宽，居中缩放文字，保留两侧按钮的热区。
@@ -1247,7 +1248,8 @@ fn draw_stepper(
     let size = size * (parts.value.w / width.max(1.0)).min(1.0);
     let w = frame.measure(Font::ui(size), &value);
     let x = (parts.value.x + (parts.value.w - w) / 2.0).round();
-    caps_label(frame, app, size, (x, parts.value), &value, p.text, clip);
+    let color = if disabled { p.text_dim } else { p.text };
+    caps_label(frame, app, size, (x, parts.value), &value, color, clip);
     None
 }
 

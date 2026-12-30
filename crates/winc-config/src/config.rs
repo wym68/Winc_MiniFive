@@ -103,6 +103,9 @@ pub struct Config {
     /// 背景图片在底色之上的不透明度（百分比），默认为 15；范围见
     /// [`Config::BACKGROUND_OPACITY_RANGE`]。
     pub ui_background_opacity: Option<f32>,
+    /// 窗口背景（连同背景图片）的不透明度（百分比），默认为 100；范围见
+    /// [`Config::WINDOW_BACKGROUND_OPACITY_RANGE`]。只在原生 Wayland 上有效。
+    pub ui_window_background_opacity: Option<f32>,
     /// 背景图片的显示方式，默认为填充。
     pub ui_background_fit: Option<BackgroundFit>,
     /// 是否用系统的标题栏（配置中的 `"titleBarStyle": "native"`）。
@@ -1214,6 +1217,12 @@ impl Config {
     pub const BACKGROUND_OPACITY_RANGE: std::ops::RangeInclusive<f32> = 0.0..=100.0;
     /// 背景图片不透明度的默认值（百分比）。
     pub const BACKGROUND_OPACITY: f32 = 15.0;
+    /// 窗口背景不透明度的合法范围（百分比）：0 时背景完全透明，100 时窗口不透明。
+    ///
+    /// 超出范围的值在读入时忽略并报告。
+    pub const WINDOW_BACKGROUND_OPACITY_RANGE: std::ops::RangeInclusive<f32> = 0.0..=100.0;
+    /// 窗口背景不透明度的默认值（百分比）。
+    pub const WINDOW_BACKGROUND_OPACITY: f32 = 100.0;
     /// 制表符长度的合法范围（空格数）。
     ///
     /// 超出范围的值在读入时忽略并报告；上下限取自调参。

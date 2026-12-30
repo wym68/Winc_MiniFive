@@ -12,6 +12,8 @@ pub(crate) struct AppearanceState {
     pub(crate) themes_edited_at: Option<Instant>,
     /// 窗口背景图的状态。
     pub(crate) wallpaper: super::wallpaper::WallpaperState,
+    /// 窗口背景能否透明：只在原生 Wayland 上为真，建窗口时确定。
+    pub(crate) window_opacity_supported: bool,
 }
 
 /// 独立设置窗口在 100% 缩放下的最小尺寸（逻辑像素）。

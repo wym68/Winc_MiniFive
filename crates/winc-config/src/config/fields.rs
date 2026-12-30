@@ -262,6 +262,16 @@ const UI: &[Field] = &[
         write: |config| config.ui_background_opacity.map(number),
     },
     Field {
+        key: "windowBackgroundOpacity",
+        hint: Hint::Number,
+        read: |config, value, name, problems| {
+            let label = t!("config-label-window-background-opacity");
+            let range = Config::WINDOW_BACKGROUND_OPACITY_RANGE;
+            config.ui_window_background_opacity = read_number(value, name, range, label, problems);
+        },
+        write: |config| config.ui_window_background_opacity.map(number),
+    },
+    Field {
         key: "backgroundFit",
         hint: Hint::String,
         read: |config, value, name, problems| {
