@@ -188,10 +188,12 @@ impl Winc {
     }
 
     /// 换用重新读取的主题列表：列表有变化时交给各窗口，问题与上一次不同时在当前窗口提示。
+    ///
+    /// 各窗口选用的主题缺失或无法读取时沿用原来的配色（见 [`Themes::keep_selected`]）。
     pub(super) fn apply_theme_reload(
         &mut self,
         started: Instant,
-        themes: Themes,
+        mut themes: Themes,
         mut problems: Vec<String>,
     ) {
         let Some(template) = self.template.as_mut() else {
@@ -207,6 +209,9 @@ impl Winc {
                 let _ = watcher.wake.try_send(());
             }
             return;
+        }
+        for slot in &self.windows {
+            themes.keep_selected(&template.themes, &slot.app.config);
         }
         if *template.themes != themes {
             template.themes = Arc::new(themes);

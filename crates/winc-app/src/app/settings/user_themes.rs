@@ -113,6 +113,12 @@ impl App {
         };
         if let Err(error) = self.trash_theme_file(&dir, path) {
             if error.kind() == io::ErrorKind::NotFound {
+                // 文件已被其他程序删除，而列表沿用着它的配色：不再选用，才能从列表中去掉。
+                if !winc_backend::fs::exists(path)
+                    && let Some(id) = self.theme_id(path)
+                {
+                    self.deselect_theme(&id);
+                }
                 self.reload_user_themes(&dir);
             }
             self.notify(
@@ -151,39 +157,49 @@ impl App {
         if !winc_backend::fs::symlink_metadata(path)?.is_file() {
             return Err(io::Error::other(t!("settings-theme-not-file")));
         }
-        let entry = self
-            .appearance
-            .themes
-            .list(false)
-            .iter()
-            .chain(self.appearance.themes.list(true))
-            .find(|entry| entry.path() == Some(path))
-            .ok_or_else(invalid)?;
-        let id = entry.id.clone();
+        let id = self.theme_id(path).ok_or_else(invalid)?;
         (self.trash)(path)?;
-        let mut changed = false;
-        for choice in [&mut self.config.light_theme, &mut self.config.dark_theme] {
-            if choice.as_deref() == Some(id.as_ref()) {
-                *choice = None;
-                changed = true;
-            }
-        }
+        self.deselect_theme(&id);
         if let Some(id) = doc
             && self.editor.document(id).is_some_and(|doc| !doc.is_dirty())
         {
             self.close_documents(&[id]);
         }
         self.forget_recent(&[document_path]);
-        if changed {
-            self.save_config();
-        }
         self.reload_user_themes(dir);
         Ok(())
     }
 
+    /// 文件为 `path` 的用户主题的标识；列表中没有这个文件时返回 `None`。
+    fn theme_id(&self, path: &Path) -> Option<String> {
+        let themes = &self.appearance.themes;
+        (themes.list(false).iter())
+            .chain(themes.list(true))
+            .find(|entry| entry.path() == Some(path))
+            .map(|entry| entry.id.to_string())
+    }
+
+    /// 不再选用标识为 `id` 的主题，使用它的外观改回默认主题。
+    fn deselect_theme(&mut self, id: &str) {
+        let mut changed = false;
+        for choice in [&mut self.config.light_theme, &mut self.config.dark_theme] {
+            if choice.as_deref() == Some(id) {
+                *choice = None;
+                changed = true;
+            }
+        }
+        if changed {
+            self.save_config();
+        }
+    }
+
+    /// 在本窗口重新读取主题目录 `dir`，返回读取中的问题。
+    ///
+    /// 选用的主题缺失或无法读取时沿用原来的配色（见 [`winc_theme::Themes::keep_selected`]）。
     pub(super) fn reload_user_themes(&mut self, dir: &Path) -> Vec<String> {
         self.appearance.themes_edited_at = Some(Instant::now());
-        let (themes, problems) = winc_theme::Themes::load(Some(dir));
+        let (mut themes, problems) = winc_theme::Themes::load(Some(dir));
+        themes.keep_selected(&self.appearance.themes, &self.config);
         self.reload_themes(Arc::new(themes));
         problems
     }

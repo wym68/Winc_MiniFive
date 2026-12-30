@@ -341,6 +341,34 @@ impl Themes {
         (themes, problems)
     }
 
+    /// 沿用 `previous` 中由 `config` 选用、而本列表没有的用户主题。
+    ///
+    /// 桌面配色工具改写主题文件时，文件可能短暂缺失或损坏，运行中的窗口在文件恢复之前保留上一次
+    /// 有效的配色。文件有效而深浅外观改变时不沿用旧的条目。
+    pub fn keep_selected(&mut self, previous: &Self, config: &winc_config::Config) {
+        for (dark, id) in [(false, &config.light_theme), (true, &config.dark_theme)] {
+            let Some(id) = id.as_deref() else {
+                continue;
+            };
+            if self.index_of(false, id).is_some() || self.index_of(true, id).is_some() {
+                continue;
+            }
+            let mut kept = previous.list(dark).iter();
+            let Some(entry) = kept.find(|theme| theme.id == id && theme.path.is_some()) else {
+                continue;
+            };
+            let list = if dark {
+                &mut self.dark
+            } else {
+                &mut self.light
+            };
+            let at = (list.iter())
+                .position(|theme| theme.path.is_some() && theme.id > entry.id)
+                .unwrap_or(list.len());
+            list.insert(at, entry.clone());
+        }
+    }
+
     /// 返回加入插件主题的列表。用户主题在插件主题之前。
     pub fn with_plugins(&self, entries: &[ThemeEntry]) -> Self {
         let mut themes = self.clone();

@@ -35,6 +35,12 @@ impl Winc {
         self.settle()
     }
 
+    /// 测试用：重新读取主题目录 `dir` 并交给各窗口，与目录监视读取完毕后相同。
+    pub(crate) fn reload_themes_for_test(&mut self, dir: &Path) {
+        let (themes, problems) = Themes::load(Some(dir));
+        self.apply_theme_reload(Instant::now(), themes, problems);
+    }
+
     /// 测试用：记下其他窗口开着的目录。
     pub(crate) fn remember_windows_for_test(&mut self) {
         self.remember_windows();

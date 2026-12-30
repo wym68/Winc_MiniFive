@@ -452,3 +452,73 @@ fn move_tabs_skips_closing_or_busy_target_and_provisional_docs() {
         "未保存内容"
     );
 }
+
+/// 选用的主题文件损坏或缺失时，各窗口保留上一次有效的配色，恢复后换用新的内容；在设置中删除它时
+/// 改回默认主题。
+#[test]
+fn a_selected_theme_keeps_its_palette_while_its_file_is_broken_or_missing() {
+    let root = std::env::temp_dir().join(format!("winc-keep-theme-{}", std::process::id()));
+    let dir = root.join("themes");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (dark, light) = (dir.join("desk-dark.json"), dir.join("desk-light.json"));
+    let write = |path: &Path, dark: bool, card: &str| {
+        let text = format!(r#"{{"dark":{dark},"colors":{{"card":"{card}"}}}}"#);
+        std::fs::write(path, text).unwrap();
+    };
+    write(&dark, true, "#203040");
+    write(&light, false, "#f0e0d0");
+    let template = crate::winc::Template {
+        config_path: None,
+        state_path: None,
+        backup_root: None,
+        themes: Arc::new(Themes::load(Some(&dir)).0),
+    };
+    let themes = Arc::clone(&template.themes);
+    let mut winc = Winc::new(None, Some(template));
+    let [a, b] = [(); 2].map(|()| {
+        let mut app = blank_app(true);
+        app.store.config_path = Some(root.join("config.json"));
+        app.config.dark_theme = Some("desk-dark".to_owned());
+        app.config.light_theme = Some("desk-light".to_owned());
+        app.reload_themes(Arc::clone(&themes));
+        winc.add_detached(app)
+    });
+    let shown = |winc: &mut Winc, card: u32| {
+        [a, b].map(|key| winc.app(key).palette.editor_bg == Color::hex(card)) == [true, true]
+    };
+    assert!(shown(&mut winc, 0x203040));
+
+    std::fs::write(&dark, r#"{"dark":true,"colors":{"#).unwrap();
+    winc.reload_themes_for_test(&dir);
+    assert!(shown(&mut winc, 0x203040));
+    std::fs::remove_dir_all(&dir).unwrap();
+    winc.reload_themes_for_test(&dir);
+    assert!(shown(&mut winc, 0x203040));
+    // 缺失期间切换外观，两种外观都沿用原来的配色。
+    for (theme, card) in [(Theme::Light, 0xf0e0d0), (Theme::Dark, 0x203040)] {
+        for key in [a, b] {
+            winc.app(key).set_theme(theme);
+        }
+        assert!(shown(&mut winc, card));
+    }
+    std::fs::create_dir_all(&dir).unwrap();
+    write(&dark, true, "#304050");
+    winc.reload_themes_for_test(&dir);
+    assert!(shown(&mut winc, 0x304050));
+
+    // 文件已被其他程序删除时仍可在设置中删除，不再沿用。
+    std::fs::remove_file(&dark).unwrap();
+    winc.reload_themes_for_test(&dir);
+    let app = winc.app(a);
+    let file = app.theme_file(true, app.theme_slot(true)).unwrap();
+    app.delete_theme(&file);
+    winc.settle_for_test();
+    winc.reload_themes_for_test(&dir);
+    for key in [a, b] {
+        let app = winc.app(key);
+        assert_eq!(app.config.dark_theme, None);
+        assert_eq!(app.config.light_theme.as_deref(), Some("desk-light"));
+        assert_eq!(app.palette, app.appearance.themes.list(true)[0].palette);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
