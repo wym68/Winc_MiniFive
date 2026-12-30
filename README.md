@@ -26,6 +26,24 @@
   <a href="https://winc.si/downloads"><img alt="Download Winc" src="./.github/assets/download-en.svg" /></a>
 </p>
 
+## What This Fork Adds
+
+This repository is a personal fork of [DEEIX-AI/Winc](https://github.com/DEEIX-AI/Winc). It regularly merges upstream changes and adds the following, mainly for reading PDFs and LaTeX manuscripts.
+
+| Area | Additions |
+| --- | --- |
+| Source and PDF jumps | After compiling LaTeX with an external tool, Shift+double-click in a `.tex` or PDF tab to jump to the matching word on the other side and select it. Compile with `-synctex=1` |
+| PDF text | Select and copy text by dragging, and search with Ctrl+F, including regular expressions; line breaks within a paragraph are joined when copying (Linux and Windows, requires poppler) |
+| PDF outline | Switch the left strip between thumbnails and the outline, which can be searched, resized, and browsed with the keyboard |
+| PDF links | Click a link within the document to jump, then go back to where you were; web addresses ask before opening |
+| PDF settings | Default zoom, joining lines when copying, confirming web addresses, and whether the PDF follows the source in the LaTeX split preview |
+| Transparent window background | Let the desktop show through while text stays solid, with **Settings › Appearance › Window Background Opacity** (native Wayland only) |
+| Desktop theming | Keep the current colors while a tool such as Noctalia rewrites the theme file and it is briefly broken or missing |
+
+On macOS, PDF text cannot be selected or searched, and jumps are accurate to the line only. On Windows, the PDF text features have only been covered by automated tests.
+
+The download button above provides the original Winc without these features. To use this fork, [build it from source](#building-from-source). The rest of this page is the original README.
+
 ## Overview
 
 winc is a desktop editor built with Rust and [CPUI](https://github.com/DEEIX-AI/cpui), our own UI toolkit. It starts in about a tenth of a second, stays light with large files open, and responds to every keystroke and scroll at once.
