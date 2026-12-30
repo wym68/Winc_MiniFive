@@ -210,3 +210,7 @@ opt-level = 2
 
 [profile.release.package.encoding_rs]
 opt-level = 2
+
+# 窗口背景透明所需的修改尚未包含在发布的版本中；改动与升级方法见 vendor/README.md。
+[patch.crates-io]
+cpui-render = { path = "vendor/cpui-render" }
