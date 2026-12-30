@@ -630,7 +630,33 @@ fn field_box(
     focused: bool,
     error: bool,
 ) {
+    fill_field_box(app, frame, rect, base, (focused, error), false);
+}
+
+/// 与 [`field_box`] 相同，用于直接位于侧栏或页面上的大输入框：窗口背景透明时，框内的底色按同样的
+/// 不透明度绘制。浮在内容上方的对话框仍用 [`field_box`]，保持不透明。
+fn surface_field_box(app: &App, frame: &mut Frame<'_>, rect: Rect, base: Color, focused: bool) {
+    let surface = app.window_opacity().is_some();
+    fill_field_box(app, frame, rect, base, (focused, false), surface);
+}
+
+/// 绘制 [`field_box`] 和 [`surface_field_box`]；`surface` 表示底色跟随窗口背景的不透明度。
+fn fill_field_box(
+    app: &App,
+    frame: &mut Frame<'_>,
+    rect: Rect,
+    base: Color,
+    (focused, error): (bool, bool),
+    surface: bool,
+) {
     let p = &*app.palette;
+    let fill = |frame: &mut Frame<'_>, rect: Rect, color: Color| {
+        if surface {
+            frame.surface_clipped(rect, RADIUS_ROW, color, rect.inset(-1.0, -1.0));
+        } else {
+            frame.rounded(rect, RADIUS_ROW, color);
+        }
+    };
     let ring = if error {
         Some(p.error)
     } else if focused {
@@ -646,12 +672,12 @@ fn field_box(
             let inner = Rect::new(x, y, snap(rect.right()) - x, snap(rect.bottom()) - y);
             let ring = scale.round().max(1.0) / scale;
             // 外圈用描边而不是铺底后再遮住，淡入淡出途中不透出强调色。
-            frame.rounded(inner, RADIUS_ROW, p.editor_bg);
+            fill(frame, inner, p.editor_bg);
             let half = ring / 2.0;
             let shapes = Stroke::rounded_rect(inner.inset(-half, -half), RADIUS_ROW + half);
             frame.stroke(&shapes, ring, color, inner.inset(-ring - 1.0, -ring - 1.0));
         }
-        None => frame.rounded(rect, RADIUS_ROW, workspace::panel::over(base, p.hover)),
+        None => fill(frame, rect, workspace::panel::over(base, p.hover)),
     }
 }
 

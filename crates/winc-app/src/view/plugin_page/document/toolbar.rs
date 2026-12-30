@@ -287,7 +287,7 @@ pub(super) fn draw(
     let layout = bar.layout(area);
     let h = layout.height;
     let p = app.palette.clone();
-    frame.rect_clipped(Rect::new(area.x, area.y, area.w, h), 0., p.editor_bg, clip);
+    frame.surface_clipped(Rect::new(area.x, area.y, area.w, h), 0., p.editor_bg, clip);
     frame.rect_clipped(
         Rect::new(area.x, area.y + h - 1., area.w, 1.),
         0.,

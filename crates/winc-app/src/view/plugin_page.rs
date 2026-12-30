@@ -1001,7 +1001,7 @@ fn draw_row(
                 {
                     if !seamless {
                         frame.within(area, |frame| {
-                            field_box(app, frame, rect, app.palette.editor_bg, false, false)
+                            surface_field_box(app, frame, rect, app.palette.editor_bg, false)
                         });
                     }
                     return;
@@ -1022,7 +1022,7 @@ fn draw_row(
                     };
                     frame.within(area, |frame| {
                         if !seamless {
-                            field_box(app, frame, rect, app.palette.editor_bg, false, false);
+                            surface_field_box(app, frame, rect, app.palette.editor_bg, false);
                         }
                         let inset = if seamless { 6.0 } else { DIALOG_FIELD_INSET };
                         let text = rect.inset(inset, 0.0);
@@ -1198,7 +1198,7 @@ fn draw_input(
 ) {
     if !seamless {
         frame.within(ring, |frame| {
-            field_box(app, frame, rect, app.palette.editor_bg, focused, false)
+            surface_field_box(app, frame, rect, app.palette.editor_bg, focused)
         });
     }
     let caret = frame.within(area, |frame| {

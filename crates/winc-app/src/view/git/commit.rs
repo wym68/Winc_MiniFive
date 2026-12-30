@@ -924,7 +924,7 @@ fn draw_card(
     let p = &*app.palette;
     let panel = app.layout.sidebar;
     let focused = app.focus == Focus::CommitMessage;
-    field_box(app, frame, card, p.sidebar_bg, focused, false);
+    surface_field_box(app, frame, card, p.sidebar_bg, focused);
     // 框高过渡途中文字按过渡结束后的高度排版，只绘制在当前的框内，行的位置和滚动量不随框高变化。
     let rect = parts.message;
     let area = message_area(app, parts.message_settled);
