@@ -112,9 +112,8 @@ impl App {
             .filter(|&at| !self.terminal.group_tabs(at).is_empty())
     }
 
-    /// 文件拖到了第 `group` 个终端栏（见 [`Self::terminal_drop_group`]）的 `(x, y)` 处：改用该处的
-    /// 窗格，在光标处一次插入加好引号的各个路径，每个路径后面跟一个空格。远端的文件插入在远端
-    /// 主机上的路径。任一路径含控制字符时不插入。
+    /// 先定位到实际接收输入的窗格。同一栏里的终端可能连接不同的主机。
+    /// SSH 和容器终端先上传本机文件，各个路径独立粘贴；本机和 WSL 沿用直接输入。
     pub(in crate::app) fn drop_paths_on_terminal(
         &mut self,
         group: usize,
@@ -122,15 +121,24 @@ impl App {
         y: f32,
         paths: &[PathBuf],
     ) {
-        // 同一栏里的窗格也可以连接不同的主机。先选中落点，再取实际接收输入的终端。
         self.focus_terminal_group(group);
-        if self.terminal.group_at != group {
+        if self.terminal.group_at != group || self.terminal_split_at(x, y).is_some() {
             return;
         }
-        self.focus_terminal_pane_at(x, y);
+        if let Some(at) = self.terminal_pane_at(x, y) {
+            self.focus_terminal_pane(at);
+        }
         let Some(tab) = self.terminal.tab() else {
             return;
         };
+        if let Some(target) = tab.upload_target().filter(|t| t.distro().is_none()) {
+            // 面板标签栏和竖排列表可能指向另一个标签，那里不发起上传。
+            if self.terminal_view().contains(x, y) {
+                self.set_focus(Focus::Terminal);
+                self.queue_remote_drop(target, paths);
+            }
+            return;
+        }
         let mut text = String::new();
         for path in paths {
             let Some(quoted) = dropped_path(path, tab) else {
@@ -243,12 +251,12 @@ impl App {
         let unusable = self.terminal.tab().is_some_and(|tab| {
             // 已退出的运行标签重新启动的是它的程序，不是 shell。
             let finished = !crashed && tab.ended.is_some() && tab.run.is_some();
-            let busy = !crashed && tab.ended.is_none() && !tab_is_idle_shell(tab);
+            let busy = !crashed && tab.ended.is_none() && !tab.is_idle_shell();
             finished || need_idle_shell && (busy || !shown && tab.remote_target != host)
         });
         if unusable {
             let idle = (self.terminal.tabs.iter())
-                .position(|tab| tab.remote_target == host && tab_is_idle_shell(tab));
+                .position(|tab| tab.remote_target == host && tab.is_idle_shell());
             if let Some(idle) = idle {
                 self.activate_terminal_tab(idle);
             } else {
@@ -322,11 +330,6 @@ impl App {
         self.flush_held_terminal_input();
         None
     }
-}
-
-/// 终端标签是否处于空闲的交互式 shell（无前台程序且未进入 TUI 交互模式）。
-fn tab_is_idle_shell(tab: &TermTab) -> bool {
-    tab.is_plain_shell() && tab.busy().is_none()
 }
 
 mod statement;

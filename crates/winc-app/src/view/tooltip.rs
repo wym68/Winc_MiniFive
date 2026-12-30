@@ -34,7 +34,7 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         app.lsp_note_pointer_card(None);
     }
     if let Some(signature) = app.lsp_signature_card()
-        && let Some(anchor) = language_anchor(app, signature.at)
+        && let Some(anchor) = language_anchor(app, app.code_box_document(), signature.at)
     {
         let shown = (signature.lines, signature.parameter);
         language = Some(draw_language_tip(
@@ -47,7 +47,7 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
     } else if let Some((at, pixels)) = app.hover_image() {
         app.lsp_note_pointer_card(None);
         if let Some(pixels) = pixels
-            && let Some(anchor) = language_anchor(app, at)
+            && let Some(anchor) = language_anchor(app, None, at)
         {
             let hit = draw_hover_image(app, frame, anchor, pixels);
             app.hits.lsp_card = Some(hit.zone);
@@ -67,7 +67,7 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         editor::hint::draw_pointer_card(app, frame, index);
         return;
     } else if let Some((at, lines)) = app.lsp_hover_card()
-        && let Some(anchor) = language_anchor(app, at)
+        && let Some(anchor) = language_anchor(app, app.lsp_hover_box(), at)
     {
         language = Some(draw_language_tip(
             app,
@@ -233,6 +233,7 @@ fn button_tip(app: &App) -> Option<(Rect, String)> {
         Hover::Search(button) => (app.layout.search_parts().rect(button), button.label()),
         Hover::TreeTool(tool) => match app.hits.tree_tools.iter().find(|(_, t)| *t == tool) {
             Some(&(button, _)) => {
+                let tool = app.tree_tool(tool);
                 let action = match tool {
                     winc_layout::TreeTool::NewFile => Some(Action::NewFileInCurrentFolder),
                     winc_layout::TreeTool::CollapseAll => Some(Action::CollapseAllFolders),
@@ -394,21 +395,31 @@ fn log_tip(app: &App) -> Option<(Rect, String)> {
             LogPill::Path => &view.query.paths,
             _ => &[],
         };
-        let text = if (2..=5).contains(&values.len()) {
-            values
-                .iter()
-                .map(|s| pill.label(s))
-                .collect::<Vec<_>>()
-                .join("\n")
-        } else if pill == LogPill::Repo && (2..=5).contains(&view.repositories.len()) {
-            view.repositories
-                .iter()
-                .map(|r| app.log_repository_name(r))
-                .collect::<Vec<_>>()
-                .join("\n")
-        } else {
-            git::log::pill_value(app, view, pill)
-        };
+        let text =
+            if pill == LogPill::Branch && (1..=5).contains(&view.query.repository_branches.len()) {
+                view.query
+                    .repository_branches
+                    .iter()
+                    .map(|(root, reference)| {
+                        format!("{reference} · {}", app.log_repository_title(root))
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else if (2..=5).contains(&values.len()) {
+                values
+                    .iter()
+                    .map(|s| pill.label(s))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else if pill == LogPill::Repo && (2..=5).contains(&view.repositories.len()) {
+                view.repositories
+                    .iter()
+                    .map(|r| app.log_repository_title(r))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else {
+                git::log::pill_value(app, view, pill)
+            };
         return Some((rect, text));
     }
     Some(match app.pointer.hover {
@@ -456,8 +467,8 @@ fn log_tip(app: &App) -> Option<(Rect, String)> {
         // 分支面板中分支行左侧的收藏星标按钮。
         Hover::Log(target @ crate::app::git::log::LogTarget::StarBranch(i)) => {
             let hit = app.hits.log.iter().find(|(_, t)| *t == target)?;
-            let branch = app.git.branches.get(app.log_branch_index(i)?)?;
-            let tip = if app.is_favorite_branch(branch) {
+            let rows = app.log_branch_rows();
+            let tip = if app.log_branch_starred(rows.get(i)?) {
                 t!("git-branch-unfavorite")
             } else {
                 t!("git-branch-favorite")
@@ -497,13 +508,17 @@ fn log_tip(app: &App) -> Option<(Rect, String)> {
                 .iter()
                 .find(|(_, t)| *t == LogTarget::BranchRow(i));
             let rows = app.log_branch_rows();
-            let name = match rows.get(i) {
-                Some(BranchRow::Branch { index, .. }) => {
-                    app.git.branches.get(*index).map(|b| b.name.clone())
+            let row = rows.get(i)?;
+            let name = match row {
+                crate::app::git::log::LogBranchRow::Repository { root, error, .. } => {
+                    Some(error.clone().unwrap_or_else(|| root.display().to_string()))
                 }
-                Some(BranchRow::Tag(index)) => app.git.tags.get(*index).cloned(),
-                Some(BranchRow::Folder { path, .. }) => Some(path.clone()),
-                _ => None,
+                crate::app::git::log::LogBranchRow::Item { row: item, .. } => match item {
+                    BranchRow::Branch { .. } => app.log_branch(row).map(|b| b.name.clone()),
+                    BranchRow::Tag(index) => app.log_refs(row.root()).1.get(*index).cloned(),
+                    BranchRow::Folder { path, .. } => Some(path.clone()),
+                    _ => None,
+                },
             };
             match (hit, name) {
                 (Some(&(rect, _)), Some(name)) => (rect, name),
@@ -828,8 +843,15 @@ fn tip_rect(
     }
 }
 
-/// 返回编辑区内语言提示所附的字符区域。
-pub(in crate::view) fn language_anchor(app: &App, at: usize) -> Option<Rect> {
+/// 返回编辑区内语言提示所附的字符区域。`boxed` 为代码框拼成的文档时，返回该字符在代码框中的区域。
+pub(in crate::view) fn language_anchor(
+    app: &App,
+    boxed: Option<winc_editor::DocumentId>,
+    at: usize,
+) -> Option<Rect> {
+    if let Some(doc) = boxed {
+        return app.code_box_rect(doc, at);
+    }
     if app.command_popup_active() && app.markdown_live() {
         let caret = super::preview::markdown::caret_rect(app, at)?;
         return app
@@ -902,7 +924,7 @@ fn draw_code_tokens(
             && current != kind
         {
             x = frame.text(
-                editor::token_font(current, size, italic_comments),
+                editor::token_font(p, current, size, italic_comments),
                 (x, y),
                 &text[run_start..byte],
                 p.token(current),
@@ -914,7 +936,7 @@ fn draw_code_tokens(
     }
     if let Some(kind) = run_kind {
         x = frame.text(
-            editor::token_font(kind, size, italic_comments),
+            editor::token_font(p, kind, size, italic_comments),
             (x, y),
             &text[run_start..],
             p.token(kind),
@@ -938,7 +960,7 @@ fn draw_language_tip(
 ) -> Option<(Rect, TipHit)> {
     let signature = card == TipCard::Signature;
     let above = signature || hover_above(app);
-    let area = app.layout.text;
+    let area = language_bounds(app, anchor);
     let max_width = TOOLTIP_MAX_WIDTH.min(app.layout.window.w - 8.0);
     let pad_y = pad_y(TIP_LINE);
     // 高度不超过文字区域的一半，锚点在任何一行时都至少有一侧放得下。
@@ -1087,11 +1109,21 @@ pub(in crate::view) fn hover_above(app: &App) -> bool {
 
 /// 所在行上、下两侧扣除卡片边框后可容纳的高度。
 pub(in crate::view) fn language_room(app: &App, anchor: Rect) -> (f32, f32) {
-    let bounds = app.layout.text;
+    let bounds = language_bounds(app, anchor);
     (
         edge_above(anchor.y) - EDGE - bounds.y,
         bounds.bottom() - edge_below(anchor.bottom()) - EDGE,
     )
+}
+
+/// 说明卡片可用的范围：字符在编辑区的文字区域内时为该区域，侧栏和底部面板中的代码框为整个窗口。
+fn language_bounds(app: &App, anchor: Rect) -> Rect {
+    let text = app.layout.text;
+    if text.contains(anchor.x, anchor.y + anchor.h / 2.0) {
+        text
+    } else {
+        app.layout.window
+    }
 }
 
 /// 返回附在字符区域 `anchor`（一行高）旁、宽高为 `size` 的说明卡片。
@@ -1118,7 +1150,7 @@ pub(in crate::view) fn language_rect(
 
 /// 补全列表 `suggest` 同时打开时计算签名帮助卡片的位置，避开补全列表所在一侧，避免两张卡片重叠。
 fn signature_rect(app: &App, anchor: Rect, suggest: Rect, (w, h): (f32, f32)) -> Rect {
-    let bounds = app.layout.text;
+    let bounds = language_bounds(app, anchor);
     let y = if suggest.y >= anchor.y {
         let up = edge_above(anchor.y) - h;
         if up - EDGE >= bounds.y {

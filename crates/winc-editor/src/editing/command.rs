@@ -13,7 +13,6 @@ use winc_syntax::{Highlighter, Language};
 
 use crate::Document;
 use crate::document::Measured;
-use crate::editing::folding::Tracked;
 
 /// 编辑命令推算行首状态时最多推算的行数：超出时，查找内嵌代码的语言按整个文件的语言，判断
 /// 结束引号按不在字符串中。
@@ -191,7 +190,7 @@ pub enum Command {
     /// 按排版方式美化或压缩 JSON。
     ///
     /// 转换各个选区；没有选区时转换整个文件（文件是一个 JSON 值时），
-    /// 否则转换光标所在行中包住光标的 JSON。无法转换的选区不变，原因见 [`Document::json_problem`]。
+    /// 否则转换光标所在行中包住光标的 JSON。无法转换的选区不变，原因见 [`Document::json_output_bytes`]。
     ReformatJson(JsonLayout),
     /// 跳到配对的括号（`⇧⌘\`）。
     JumpToBracket,
@@ -250,6 +249,15 @@ impl Command {
 }
 
 impl Document {
+    /// 撤销或重做命令将处理的事务，其他命令返回 `None`。
+    pub fn history_transaction(&self, command: &Command) -> Option<&Transaction> {
+        match command {
+            Command::Undo => self.history.upcoming().0,
+            Command::Redo => self.history.upcoming().1,
+            _ => None,
+        }
+    }
+
     /// 在文档上执行 `command`，括号和引号的自动配对全部开启。
     ///
     /// `page_lines` 是翻页命令一次移动的行数（行），`tab_width` 是制表符宽度（列）。只读文档
@@ -406,26 +414,14 @@ impl Document {
         match command {
             Command::Undo | Command::Redo => {
                 let undo = command == Command::Undo;
-                let (back, forward) = self.history.upcoming();
-                let next = if undo { back } else { forward };
+                let next = self.history_transaction(&command);
                 let measured = next.and_then(|t| self.measure_change(&t.changes, undo));
-                let mut text = Tracked {
-                    text: &mut self.text,
-                    folds: &mut self.folds,
-                    bookmarks: &mut self.bookmarks,
-                    whole: &mut self.whole,
-                    marks: &mut self.marks,
-                    parked: &mut self.parked,
-                    lsp: &mut self.lsp,
-                    inlays: &mut self.inlays,
-                    run: &mut self.run,
-                    snippet: &mut self.snippet_edits,
-                    hold: false,
-                };
+                let kind = next.map_or(EditKind::Other, |t| t.kind);
+                let (mut text, history) = self.tracked(kind, false);
                 let result = if undo {
-                    self.history.undo(&mut text)
+                    history.undo(&mut text)
                 } else {
-                    self.history.redo(&mut text)
+                    history.redo(&mut text)
                 };
                 drop(text);
                 if let Some(version) = result.as_ref().and_then(|r| r.replaced) {
@@ -481,6 +477,7 @@ impl Document {
         // CSV 按列对齐显示时，按绘制出的列位置上下移动，保持在同一列。内联提示和色块的宽度因行
         // 而异。这些情况按各行自己的显示列换算。
         let (pos, goal) = if self.columns(tab_width).is_some()
+            || self.may_have_bidi()
             || !self.inlays.is_empty()
             || self.shows_whole_line(line)
             || self.shows_whole_line(line.saturating_add_signed(delta))
@@ -507,14 +504,20 @@ impl Document {
     /// 的规则见 [`movement::vertical`]。
     fn indexed_vertical(&self, delta: isize, tab_width: usize) -> (usize, usize) {
         let (line, col) = self.text.pos_to_line_col(self.selection.head);
-        let goal = (self.goal_cell).unwrap_or_else(|| self.col_to_x(line, col, tab_width));
+        let goal = self.goal_cell.unwrap_or_else(|| {
+            self.visual_row(line, tab_width)
+                .map_or_else(|| self.col_to_x(line, col, tab_width), |row| row.x_of(col))
+        });
         let Some(target) = line.checked_add_signed(delta) else {
             return (0, goal);
         };
         if target >= self.text.line_count() {
             return (self.text.end_pos(), goal);
         }
-        let col = self.x_to_col(target, goal, tab_width);
+        let col = self.visual_row(target, tab_width).map_or_else(
+            || self.x_to_col(target, goal, tab_width),
+            |row| row.col_at(goal),
+        );
         let pos = self.text.line_col_to_pos(target, col);
         (movement::snap_to_grapheme(&self.text, pos), goal)
     }

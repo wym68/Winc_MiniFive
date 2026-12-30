@@ -179,7 +179,7 @@ impl App {
         } else if let Some(doc) = self.editor.active() {
             let path = match &doc.unsupported {
                 Some(kind) if Unsupported::reads_as_pages(kind) => doc.path.clone(),
-                _ => self.latex_pdf().map(|(_, path, _)| path),
+                _ => self.latex_pdf().map(|(_, path, _)| path.to_path_buf()),
             };
             if let Some(path) = path {
                 self.preview.pdf.places.insert(path, place);

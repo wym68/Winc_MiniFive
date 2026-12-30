@@ -149,7 +149,10 @@ impl App {
             self.cancel_markdown_block_drag();
         }
         let was_scrollbar = matches!(self.pointer.drag, Drag::Scrollbar { .. });
-        let was_diff_split = matches!(self.pointer.drag, Drag::DiffSplit { .. });
+        let was_split = matches!(
+            self.pointer.drag,
+            Drag::DiffSplit { .. } | Drag::CallDivider { .. }
+        );
         let was_divider = matches!(
             self.pointer.drag,
             Drag::Splitter { .. }
@@ -202,14 +205,11 @@ impl App {
             self.release_text_drag(at, dropped);
         }
         // 拖动分隔条期间不重新断行（`sync_wrap`）；松开后重绘，重绘前的布局按最终宽度断行。
-        if was_divider {
+        // 松开分栏时去掉拖动高亮，松开表格选区时恢复完整文字卡片。
+        if was_divider || was_split || matches!(text_drag, Drag::Table { card: false, .. }) {
             self.request_redraw();
         }
-        // 松开连接带后重绘，去掉拖动时的强调色竖线。
-        if was_diff_split {
-            self.request_redraw();
-        }
-        if was_scrollbar || was_tab || was_block || was_diff_split {
+        if was_scrollbar || was_tab || was_block || was_split {
             self.refresh_pointer_hover();
         }
         self.update_cursor_icon();
@@ -225,7 +225,7 @@ impl App {
             || self.popup().is_some()
             || self.overlays.form_dialog.is_some()
             || self.settings.open
-            || (self.overlays.picker.open && self.layout.picker.contains(x, y))
+            || self.over_picker(x, y)
     }
 
     /// 处理窗口的滚轮事件：按住主修饰键时调整字号（见 [`Self::wheel_zoom`]），否则滚动。
@@ -346,6 +346,7 @@ impl App {
         // 全屏查看的图自行缩放，浮层下面的内容不缩放：都交给滚动处理。
         let zoomed = match self.target_at(x, y) {
             _ if self.on_diagram_view(x, y) || self.overlay_covers(x, y) => None,
+            _ if self.on_document_view(x, y) => Some(Zoomed::Document),
             // 按住主修饰键时，编译出的 PDF 上是回到源码的目标。
             Target::Editor | Target::PdfText | Target::LatexSource if self.on_pdf_body() => {
                 Some(Zoomed::Pdf)
@@ -396,12 +397,6 @@ impl App {
             let up = self.scroll.wheel.zoom > 0.0;
             self.scroll.wheel.zoom = 0.0;
             self.dismiss_hint();
-            if zoomed == Zoomed::Editor
-                && self.plugins.is_some()
-                && self.document_zoom(None, Some(if up { 0.25 } else { -0.2 }))
-            {
-                return true;
-            }
             self.zoom_target(zoomed, up);
         }
         true
@@ -471,13 +466,14 @@ impl App {
         match zoomed {
             Zoomed::Pdf => drop(self.zoom_pdf(Some(up), Some(self.pointer.mouse))),
             Zoomed::Picture => drop(self.zoom_picture(Some(up), Some(self.pointer.mouse))),
+            Zoomed::Document => drop(self.document_zoom(None, Some(if up { 0.25 } else { -0.2 }))),
             Zoomed::Editor | Zoomed::Terminal | Zoomed::Markdown => {}
         }
         if zoomed == Zoomed::Markdown {
             self.settings_adjust(winc_layout::Setting::MarkdownSize, up);
             return;
         }
-        if matches!(zoomed, Zoomed::Pdf | Zoomed::Picture) {
+        if matches!(zoomed, Zoomed::Pdf | Zoomed::Picture | Zoomed::Document) {
             return;
         }
         // 调整字号会把光标滚入视野；这里保持编辑区顶部的行不变。
@@ -510,4 +506,6 @@ enum Zoomed {
     Markdown,
     Pdf,
     Picture,
+    /// 插件页面中的文档视图。
+    Document,
 }

@@ -13,6 +13,9 @@ pub(super) fn window_json(frame: &WindowFrame) -> Json {
         ("scale", Json::Number(frame.scale)),
         ("maximized", Json::Bool(frame.maximized)),
     ];
+    if frame.fullscreen {
+        window.push(("fullscreen", Json::Bool(true)));
+    }
     if let Some((x, y)) = frame.position {
         window.push(("x", Json::Number(x)));
         window.push(("y", Json::Number(y)));
@@ -30,6 +33,10 @@ pub(super) fn window_frame(json: &BTreeMap<String, Json>) -> Option<WindowFrame>
         scale,
         maximized: json
             .get("maximized")
+            .and_then(Json::as_bool)
+            .unwrap_or(false),
+        fullscreen: json
+            .get("fullscreen")
             .and_then(Json::as_bool)
             .unwrap_or(false),
     })

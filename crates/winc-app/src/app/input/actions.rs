@@ -30,6 +30,7 @@ impl App {
         if !self.action_available(action) {
             return false;
         }
+        self.vim_commit_insert_prefix();
         // 就地重命名期间，编辑名称的命令由 `run` 限制在名称之内，其余命令先确认重命名。
         if self.lsp_renaming() && !renames_inline(action) {
             self.commit_lsp_rename();
@@ -845,6 +846,7 @@ impl App {
             ShowDebugPanel => self.show_debug_tab(),
             SendHttpRequest => return self.send_http_request(None),
             ClearTerminal => self.clear_terminal(),
+            TerminalRecentDirs => self.open_terminal_recent_dirs(),
             TerminalCopy => self.terminal_copy(false),
             TerminalPaste => self.terminal_paste(),
             NewTerminal => self.new_default_terminal_tab(),
@@ -1253,11 +1255,7 @@ impl App {
         }
         let path = entry.path.clone();
         self.editor.choose_spelling(&path);
-        if keep_focus && self.preview_on_click() {
-            self.preview_path(&path);
-        } else {
-            self.open_path(&path);
-        }
+        self.open_from_navigation(&path, !keep_focus);
         // 预览后焦点留在文件树；文件树没有显示时（从命令面板执行）焦点留在打开的编辑区。
         if keep_focus
             && self.panels.sidebar.visible

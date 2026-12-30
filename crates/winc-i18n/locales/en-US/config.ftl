@@ -20,6 +20,7 @@ config-custom-theme-built-in-id = The file name is the ID of a built-in theme; i
 config-custom-theme-root-not-object = The top level of the theme file should be an object; ignored
 config-custom-theme-unknown-base = No built-in theme “{ $value }” for base; ignored
 config-custom-theme-invalid-color = { $name } should be a #RRGGBB or #RGB color; ignored
+config-custom-theme-invalid-style = { $name } should be italic, bold, bold italic, or plain; ignored
 
 ## 运行配置（.winc/run.json）。
 
@@ -29,7 +30,8 @@ config-run-duplicate-name = Duplicate configuration name “{ $name }”; later 
 config-run-depends-order-invalid = dependsOrder must be parallel or sequence; ignored
 config-run-unknown-dependency = Unknown configuration “{ $name }” in dependsOn
 config-run-dependency-cycle = Circular dependency in dependsOn: { $cycle }
-config-run-template-note = Each entry requires name and command (or dependsOn); args, cwd, env, and dependsOrder are optional.
+config-run-env-file-command = envFile requires a run configuration with a command
+config-run-template-note = Each entry requires name and command (or dependsOn); args, cwd, envFile, env, and dependsOrder are optional.
 config-debug-template-note = Debug entries require name and type. Remove the slashes to use this example.
 config-debug-draft-build = <command that builds the program with debug information>
 config-debug-draft-program = <path of the built program>

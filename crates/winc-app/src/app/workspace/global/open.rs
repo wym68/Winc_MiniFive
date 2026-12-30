@@ -15,14 +15,17 @@ impl App {
         self.panels.global.open_only || self.editor.workspace.is_none()
     }
 
-    /// 搜索和计算打开文件的摘要时，排除终端、差异、日志、输出等非文件标签。
+    /// 搜索和计算打开文件的摘要时，排除终端、差异、日志、输出以及未另存为文件的搜索结果页。
     pub(in crate::app::workspace) fn searchable_documents(
         &self,
     ) -> impl Iterator<Item = &Document> {
-        self.editor
-            .documents
-            .iter()
-            .filter(|d| !d.terminal && d.title.is_none() && d.edits_text())
+        let result_editors = &self.panels.global.result_editors;
+        self.editor.documents.iter().filter(move |d| {
+            !d.terminal
+                && d.title.is_none()
+                && d.edits_text()
+                && !(d.path.is_none() && result_editors.contains_key(&d.id))
+        })
     }
 
     /// 有路径的文档只在内容有改动时附带文本；未命名文档始终按内存中的内容搜索。
@@ -92,8 +95,8 @@ impl App {
         docs.iter().position(|d| is_result_of(d, &resolved, None))
     }
 
-    /// 返回重新搜索结果中的 `path` 时按哪份内容搜索：未命名的文档总是内存中的内容，其余只在有
-    /// 未保存的修改时用内存中的内容（[`App::dirty_rope`]），否则为 `None`，读磁盘。
+    /// 重新搜索时，未命名文档和有未保存修改的文档使用内存中的文本快照。
+    /// 无法提供快照的已修改大文件由搜索引擎单独跳过。
     pub(super) fn result_rope(&self, path: &Path) -> Option<Rope> {
         let doc = self.result_document(path)?;
         (untitled_id(path).is_some() || doc.is_dirty())
@@ -124,12 +127,6 @@ impl App {
             .filter(|d| d.is_dirty())
             .filter_map(|d| Some((d.path.clone()?, d.text().rope()?.clone())))
             .collect()
-    }
-
-    /// 返回路径为 `path`、有未保存修改的文档的当前内容；没有这样的文档时返回 `None`。
-    pub(in crate::app) fn dirty_rope(&self, path: &Path) -> Option<Rope> {
-        let doc = self.result_document(path)?;
-        doc.is_dirty().then(|| doc.text().rope().cloned()).flatten()
     }
 }
 

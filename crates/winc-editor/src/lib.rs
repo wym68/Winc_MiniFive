@@ -50,7 +50,8 @@ pub use editing::folding::{FinishWrap, Fold, FoldCommand, Folds, LineWindow, Wra
 pub use editing::long_lines::LineSpan;
 pub use editing::modal::{ModalLine, ModalPattern};
 pub use editing::search::{
-    FIRST_SLICE as FIRST_SEARCH_SLICE, MAX_MATCHES, SLICE as SEARCH_SLICE, Search, TextSearch,
+    FIRST_SLICE as FIRST_SEARCH_SLICE, MAX_MATCHES, PreparedReplacement, ReplaceAll, ReplaceAllJob,
+    ReplaceConfirmation, SLICE as SEARCH_SLICE, Search, TextSearch, literal_query,
 };
 pub use editing::{paste, scopes, snippet};
 pub use navigation::bookmarks::{BookmarkMap, Bookmarks};
@@ -67,8 +68,8 @@ pub use workspace::copying::Copying;
 pub use workspace::picker::{FileIndex, IndexedFile, MAX_RESULTS as PICKER_MAX_RESULTS};
 pub use workspace::project_search::{
     FileResult, LineMatch, MAX_RESULTS, MAX_THREADS as MAX_SEARCH_THREADS, ProjectSearch, Query,
-    ReplacePreview, ReplaceTarget, ReplacedFiles, Untitled, outdated_paths, replace_in_document,
-    replace_in_files, replace_targets, untitled_id, untitled_key,
+    ReplacePreview, ReplaceTarget, ReplacedFiles, SearchSessions, Untitled, outdated_paths,
+    replace_in_document, replace_targets, untitled_id, untitled_key,
 };
 pub use workspace::prompt::{
     MAX_PROMPT_BYTES, MAX_PROMPT_FILES, Prompt, PromptFile, prompt, prompt_folder_paths,
@@ -76,7 +77,7 @@ pub use workspace::prompt::{
 pub use workspace::tree::{
     DirEntry, DirFetch, DirFetched, DirListing, DirScan, EXPAND_DIRS, Entry, EntryKind, Expansion,
     FolderLinks, Listing, Workspace, copy_entry, create_at, list_dir, list_dir_with, move_at,
-    natural_cmp, rename_at, segment_name, sort_entries,
+    natural_cmp, new_entry_path, rename_at, segment_name, sort_entries,
 };
 pub use workspace::watch::{Changes, Watcher, rest_after};
 
@@ -87,6 +88,8 @@ pub struct Editor {
     /// 已打开的文档：前一段是前台窗格的标签，按标签栏中的顺序排列（见 [`Self::tabs`]）；其后是
     /// 只在其他窗格里打开的文档和仅供差异视图编辑的文档。
     pub documents: Vec<Document>,
+    /// 不显示的文档，由插件页面中的代码框拼成，仅供语言服务器使用，不保存也不列出。
+    pub hidden: Vec<Document>,
     /// 活动标签在 `documents` 中的下标（从 0 起），在前台窗格的标签之内。
     pub active: Option<usize>,
     /// 编辑区的窗格。
@@ -121,6 +124,8 @@ pub struct Editor {
     pub bookmarks: BookmarkMap,
     /// 未打开文件中折叠的块，键为文件的规范路径；打开文件时移入文档，关闭标签时取回。
     pub folds: FoldMap,
+    /// 已关闭文件的撤销历史，同一个文件再次打开时交还给文档。
+    closed: document::closed::ClosedHistories,
     /// 各类文档打开或新建时采用的显示方式（[`Editor::apply_default_preview`]），按
     /// [`PreviewKind::ALL`] 的顺序；默认为源代码。
     pub preview_defaults: [PreviewMode; PreviewKind::ALL.len()],
@@ -142,6 +147,7 @@ impl Default for Editor {
     fn default() -> Self {
         Self {
             documents: Vec::new(),
+            hidden: Vec::new(),
             active: None,
             panes: panes::Panes::default(),
             workspace: None,
@@ -156,6 +162,7 @@ impl Default for Editor {
             diff_indent_heuristic: true,
             bookmarks: BookmarkMap::new(),
             folds: FoldMap::new(),
+            closed: Default::default(),
             preview_defaults: [PreviewMode::Source; PreviewKind::ALL.len()],
             plugin_events: None,
             retiring_plugins: None,
@@ -196,14 +203,24 @@ impl Editor {
         self.documents.iter().position(|d| d.id == id)
     }
 
-    /// 按标识查找文档，文档不必是活动标签；没有时返回 `None`。
-    pub fn document(&self, id: DocumentId) -> Option<&Document> {
-        self.documents.iter().find(|d| d.id == id)
+    /// 依次返回全部文档，不显示的文档在最后。
+    pub fn every(&self) -> impl Iterator<Item = &Document> {
+        self.documents.iter().chain(&self.hidden)
     }
 
-    /// 按标识查找文档的可变借用，文档不必是活动标签；没有时返回 `None`。
+    /// 同 [`Self::every`]，返回可变借用。
+    pub fn every_mut(&mut self) -> impl Iterator<Item = &mut Document> {
+        self.documents.iter_mut().chain(&mut self.hidden)
+    }
+
+    /// 按标识查找文档，文档不必是活动标签，也可以不显示，没有时返回 `None`。
+    pub fn document(&self, id: DocumentId) -> Option<&Document> {
+        self.every().find(|d| d.id == id)
+    }
+
+    /// 按标识查找文档的可变借用，文档不必是活动标签，也可以不显示，没有时返回 `None`。
     pub fn document_mut(&mut self, id: DocumentId) -> Option<&mut Document> {
-        self.documents.iter_mut().find(|d| d.id == id)
+        self.every_mut().find(|d| d.id == id)
     }
 
     /// 返回工作区根目录；没有打开目录时返回 `None`。
@@ -355,13 +372,16 @@ impl Editor {
     /// 标签已读取或 `index` 越界时返回 `None`。
     pub fn begin_load(&self, index: usize) -> Option<LoadJob> {
         let doc = self.documents.get(index).filter(|d| d.is_pending())?;
+        let path = doc.path.as_ref()?;
         Some(LoadJob {
             id: doc.id,
-            path: doc.path.clone()?,
+            path: path.clone(),
+            closed: self.closed.snapshot(path),
             as_text: doc.reads_as_text(),
             hex: doc.reads_as_hex(),
             encoding: doc.chosen_encoding(),
             new: doc.reads_as_new(),
+            recovery: doc.recovery.clone(),
             progress: ReadProgress::default(),
         })
     }
@@ -378,6 +398,10 @@ impl Editor {
         if !doc.is_pending() || doc.path.as_deref() != Some(loaded.path.as_path()) {
             return None;
         }
+        // 会话中的普通读取可能早于增量备份挂接。不能让旧结果抢先覆盖待恢复标签。
+        if !loaded.matches_recovery(doc) {
+            return None;
+        }
         // 读取发出之后才由命令行给出的标签（见 `open_tab_or_new`）同样按新文件换入。
         let new = (loaded.new || doc.reads_as_new()) && loaded.opened.creatable();
         let mut fresh = match new {
@@ -385,12 +409,21 @@ impl Editor {
             false => Document::from_opened(loaded.id, loaded.path, loaded.opened),
         };
         fresh.keep_chosen(loaded.encoding);
+        let read_encoding = fresh.encoding;
         if let Some(types) = &self.file_associations {
             fresh.update_language(Some(types));
         }
         adopt_bookmarks(&mut self.bookmarks, &mut fresh);
         adopt_folds(&mut self.folds, &mut fresh, self.tab_width);
+        self.closed.restore(&mut fresh, read_encoding);
         replace_document(doc, fresh, self.file_associations.as_deref());
+        if let Some(backup) = loaded.recovery {
+            if loaded.recovered {
+                self.finish_incremental_recovery(index, &backup);
+            } else {
+                doc.recovery = Some(backup);
+            }
+        }
         // 先还原文件的语言，再按最终识别的文档类型选取视图。
         self.apply_default_preview(index);
         Some(index)
@@ -435,9 +468,13 @@ impl Editor {
     }
 
     /// 把第 `index` 个标签换成它的文件的十六进制视图（尚未读取，读取见 [`Editor::begin_load`]），
-    /// 返回是否换了；没有对应的文件、已经是十六进制视图时不换。
+    /// 返回是否换了。没有对应文件时不换，已有十六进制视图仅在读取失败后允许重试。
     pub fn show_hex(&mut self, index: usize) -> bool {
-        let Some(doc) = self.documents.get_mut(index).filter(|d| d.hex.is_none()) else {
+        let Some(doc) = self
+            .documents
+            .get_mut(index)
+            .filter(|d| d.hex.as_ref().is_none_or(|v| v.failure().is_some()))
+        else {
             return false;
         };
         let Some(path) = doc
@@ -1086,6 +1123,11 @@ impl Editor {
         Some(self.forget(index))
     }
 
+    /// 留下已关闭的 `document` 的撤销历史：同一个文件再次打开且内容没有变化时接着使用。
+    pub fn keep_history(&mut self, document: &mut Document) {
+        self.closed.keep(document);
+    }
+
     /// 从 `documents` 去掉第 `index` 个文档，书签存入 [`Self::bookmarks`]，折叠的块存入
     /// [`Self::folds`]。
     fn forget(&mut self, index: usize) -> Document {
@@ -1128,7 +1170,7 @@ impl Editor {
         );
     }
 
-    /// 同步文件树的移动结果，远端文件使用工作线程核实的目标。
+    /// 同步文件树的移动结果，使用工作线程核实的本机文件版本或远端目标。
     pub fn moved_to(&mut self, from: &Path, destination: &winc_backend::fs::Destination) {
         let to = destination.path.as_path();
         // `opened_path` 是文件树中的写法，直接与 `from`、`to` 比较。
@@ -1144,12 +1186,7 @@ impl Editor {
             .map(|(parent, name)| parent.join(name));
         Document::detach_replaced(&mut self.documents, &from, &to);
         for doc in &mut self.documents {
-            doc.moved_under(
-                &from,
-                &to,
-                destination.resolved.as_ref(),
-                source_dir.as_deref(),
-            );
+            doc.moved_under(&from, &to, destination, source_dir.as_deref());
             let opened = doc.opened_path.as_deref();
             if let Some(path) = opened.and_then(|p| rebase(p, tree_from, tree_to)) {
                 doc.opened_path = (doc.path.as_ref() != Some(&path)).then_some(path);
@@ -1174,6 +1211,7 @@ impl Editor {
                 self.folds.insert(new, folds);
             }
         }
+        self.closed.rename(&from, &to);
     }
 
     /// 返回所有文件的书签（键为路径）：未打开文件的书签加上已打开文档的书签。
@@ -1298,6 +1336,8 @@ fn stash_annotations(bookmarks: &mut BookmarkMap, folds: &mut FoldMap, document:
 pub struct LoadJob {
     id: DocumentId,
     path: PathBuf,
+    /// 上次关闭时随撤销历史保留的原文，读取后核对。
+    closed: Option<ropey::Rope>,
     /// 是否把图片和二进制文件也按文本读入（「以文本方式打开」）。
     as_text: bool,
     /// 是否打开成十六进制视图。
@@ -1306,6 +1346,7 @@ pub struct LoadJob {
     encoding: Option<Encoding>,
     /// 文件不存在时是否成为新文件（见 [`Editor::open_tab_or_new`]）。
     new: bool,
+    recovery: Option<std::sync::Arc<backup::Backup>>,
     progress: ReadProgress,
 }
 
@@ -1322,7 +1363,7 @@ impl LoadJob {
 
     /// 读取文件；耗时与文件大小成正比，在后台线程上调用。
     pub fn run(self) -> LoadedFile {
-        let opened = if self.hex {
+        let mut opened = if self.hex {
             Document::read_hex(&self.path)
         } else {
             Document::read(
@@ -1332,12 +1373,27 @@ impl LoadJob {
                 Some(&self.progress),
             )
         };
-        self.with_opened(opened)
+        let Some(backup) = &self.recovery else {
+            return self.with_opened(opened);
+        };
+        let recovered = opened.recover_incremental(backup, &self.path, &self.progress);
+        self.loaded(opened, recovered)
     }
 
-    /// 将已读取的文件交给读取任务对应的标签。
-    pub fn with_opened(self, opened: Opened) -> LoadedFile {
+    /// 将已读取的文件交给读取任务对应的标签。需要增量恢复时只能用 [`Self::run`]，
+    /// [`Editor::finish_load`] 不会用缺少恢复结果的预读替换待恢复标签。
+    pub fn with_opened(mut self, mut opened: Opened) -> LoadedFile {
+        if let Some(text) = self.closed.take() {
+            opened.reuse_text(text);
+        }
+        self.recovery = None;
+        self.loaded(opened, false)
+    }
+
+    fn loaded(self, opened: Opened, recovered: bool) -> LoadedFile {
         LoadedFile {
+            recovery: self.recovery,
+            recovered,
             opened,
             id: self.id,
             path: self.path,
@@ -1355,9 +1411,19 @@ pub struct LoadedFile {
     encoding: Option<Encoding>,
     /// 文件不存在时是否成为新文件（见 [`Editor::open_tab_or_new`]）。
     new: bool,
+    recovery: Option<std::sync::Arc<backup::Backup>>,
+    recovered: bool,
 }
 
 impl LoadedFile {
+    fn matches_recovery(&self, doc: &Document) -> bool {
+        match (&self.recovery, &doc.recovery) {
+            (Some(job), Some(current)) => std::sync::Arc::ptr_eq(job, current),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
     /// 读到的文件已不存在时返回它的路径：调用方据此清理别处记着的这个文件。
     pub fn missing(&self) -> Option<&Path> {
         self.opened.missing().then_some(self.path.as_path())

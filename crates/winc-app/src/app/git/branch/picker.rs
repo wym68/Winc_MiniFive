@@ -808,7 +808,7 @@ impl App {
         } else if self.picker_filters_log() {
             let name = self.log_branch_filter().unwrap_or("HEAD");
             rows.iter()
-                .position(|row| self.log_reference_matches(row, name))
+                .position(|row| self.log_reference_matches(None, row, name))
                 .or_else(|| rows.iter().position(|row| *row == BranchRow::Head))
         } else if matches!(rows.first(), Some(BranchRow::Locals { recent: true, .. })) {
             None
@@ -939,7 +939,7 @@ impl App {
         let list = BranchList {
             branches: &self.git.branches,
             recent: if form { &[] } else { &self.git.recent_branches },
-            favorites: self.favorite_branches_for_current(),
+            favorites: self.favorite_branches_for(None),
             query: &query,
             text: self.overlays.picker.input.text(),
             toggled: if !query.is_empty() {
@@ -997,23 +997,6 @@ impl App {
     fn set_branch_rows(&mut self, rows: Vec<BranchRow>) {
         self.overlays.picker.hits = (0..rows.len()).collect();
         self.overlays.picker.mode = crate::app::workspace::picker::PickerMode::Branches(rows);
-    }
-
-    /// 返回向下（`down`）或向上移动一步后选中的行，跳过分组标题；到达两端后不动。
-    pub(in crate::app) fn branch_picker_step(&self, down: bool) -> usize {
-        let rows = self
-            .overlays
-            .picker
-            .branch_rows()
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        let at = self.overlays.picker.selected;
-        let next = if down {
-            (at + 1 < rows.len()).then_some(at + 1)
-        } else {
-            at.checked_sub(1)
-        };
-        next.unwrap_or(at)
     }
 
     /// 确认选中的行。
@@ -1087,12 +1070,13 @@ impl App {
         }
         // 行历史始终只选择一个起点，组和目录仍然展开或收起。
         if self.picker_filters_log() {
-            let chosen = row.as_ref().and_then(|r| self.log_reference(r));
+            let chosen = row.as_ref().and_then(|r| self.log_reference(None, r));
             if let Some(branch) = chosen {
                 self.close_picker();
                 self.change_log_query(|q| {
                     q.branch_scope = BranchScope::All;
                     q.branches = vec![branch];
+                    q.repository_branches.clear();
                 });
                 return;
             }
@@ -1190,17 +1174,19 @@ impl App {
         if !self.picker_lists_branches() || !self.overlays.picker.input.text().is_empty() {
             return false;
         }
-        let Some(row) = (self.overlays.picker.branch_rows())
-            .and_then(|rows| rows.get(self.overlays.picker.selected))
-            .cloned()
-        else {
+        let Some(rows) = self.overlays.picker.branch_rows() else {
+            return false;
+        };
+        let rows_len = rows.len();
+        let Some(row) = rows.get(self.overlays.picker.selected).cloned() else {
             return false;
         };
         if let Some(((remote, path), open)) = row.fold_key() {
             if open != right {
                 self.toggle_branch_folder(remote, path);
             } else if right {
-                self.overlays.picker.selected = self.branch_picker_step(true);
+                self.overlays.picker.selected =
+                    (self.overlays.picker.selected + 1).min(rows_len.saturating_sub(1));
                 self.overlays.picker.default = None;
                 self.picker_reveal();
                 self.request_redraw();

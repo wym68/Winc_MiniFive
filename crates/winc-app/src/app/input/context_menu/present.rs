@@ -19,10 +19,12 @@ impl App {
         self.dismiss_tooltip();
         let above = self.overlays.menu_above.take();
         // 提交菜单里的操作都在日志所在的仓库里做：先换到这个仓库，菜单按它的分支列出。
-        if matches!(target, MenuTarget::LogCommit(_) | MenuTarget::LogCommits(_)) {
-            self.follow_log_root();
+        if matches!(target, MenuTarget::LogCommit(_) | MenuTarget::LogCommits(_))
+            && !self.follow_log_root()
+        {
+            return;
         }
-        if let MenuTarget::Terminal(id, _) | MenuTarget::TerminalTab(id, _) = &target
+        if let MenuTarget::Terminal(id, ..) | MenuTarget::TerminalTab(id, _) = &target
             && self.activate_terminal_menu_target(*id).is_none()
         {
             return;
@@ -36,7 +38,7 @@ impl App {
             }
             MenuTarget::PageImage(..) => vec![MenuEntry::Item(MenuCommand::CopyImage, true)],
             MenuTarget::PreviewProviders(_, options, _) => targets::page_options(options.len()),
-            MenuTarget::PageSelect(_, _, options, groups, _) => {
+            MenuTarget::PageSelect(_, _, options, groups, ..) => {
                 targets::page_grouped_options(options.len(), groups.as_deref())
             }
             MenuTarget::PluginNotes(menu) => menu.entries(),
@@ -230,7 +232,15 @@ impl App {
                 menu_paths = self.tree_targets();
                 let remote =
                     !menu_paths.is_empty() && menu_paths.iter().all(|p| winc_backend::is_remote(p));
-                tree_selection_menu(self.tree_selected_files().len(), remote)
+                let mut menu = tree_selection_menu(self.tree_selected_files().len(), remote);
+                if let Some(root) = self.single_repo_of(&menu_paths) {
+                    let git_items = self.git_change_items_for(&root, &menu_paths);
+                    if !git_items.is_empty() {
+                        menu.push(MenuEntry::Separator);
+                        menu.push(MenuEntry::Submenu(t!("menu-git").into(), git_items));
+                    }
+                }
+                menu
             }
             MenuTarget::Tree(path) => {
                 // 目录自己的一行和空白处一样：不能改名、剪切、删除。
@@ -264,8 +274,17 @@ impl App {
                 let file_in_repo = (path.as_deref())
                     .filter(|path| kind == Some(EntryKind::File) && self.in_repo(path));
                 let containing_repo = self.tree_repository(path.as_deref()).is_some();
+                let change_items = self
+                    .tree_git_repo_and_targets(path.as_deref())
+                    .map_or_else(Vec::new, |(root, targets)| {
+                        self.git_change_items_for(&root, &targets)
+                    });
                 let ignore = (path.as_deref()).map_or_else(Vec::new, |p| self.ignore_kinds(p));
-                if containing_repo || file_in_repo.is_some() || !ignore.is_empty() {
+                if containing_repo
+                    || file_in_repo.is_some()
+                    || !change_items.is_empty()
+                    || !ignore.is_empty()
+                {
                     let mut git_items = Vec::new();
                     if containing_repo {
                         git_items.extend([
@@ -279,7 +298,7 @@ impl App {
                             git_items.push(MenuEntry::Item(MenuCommand::CompareWithBranch, true));
                         }
                     }
-                    if let Some(path) = file_in_repo {
+                    if file_in_repo.is_some() {
                         if !git_items.is_empty() {
                             git_items.push(MenuEntry::Separator);
                         }
@@ -288,7 +307,12 @@ impl App {
                             MenuEntry::Item(MenuCommand::CompareWithPrevious, true),
                             MenuEntry::Item(MenuCommand::CompareWithBranch, true),
                         ]);
-                        git_items.extend(self.git_change_items(path));
+                    }
+                    if !change_items.is_empty() {
+                        if !git_items.is_empty() && file_in_repo.is_none() {
+                            git_items.push(MenuEntry::Separator);
+                        }
+                        git_items.extend(change_items);
                     }
                     if !ignore.is_empty() {
                         if !git_items.is_empty() {
@@ -311,7 +335,7 @@ impl App {
                     return;
                 };
                 if let Some(view) = doc.hex.as_deref() {
-                    break 'editor hex_menu(view.size() > 0);
+                    break 'editor hex_menu(view.size() > 0, view.paged());
                 }
                 // 三栏合并/审阅的左右只读栏：只给「复制」和该栏的「逐行追溯」，不混入编辑区命令。
                 if let Some(part) = self
@@ -330,14 +354,6 @@ impl App {
                 let in_repo = doc.path.as_deref().is_some_and(|p| self.in_repo(p));
                 let editable = doc.readonly_reason().is_none();
                 let active = self.editor.active().is_some_and(|doc| doc.id == *id);
-                let navigation = [
-                    NavigationKind::Implementation,
-                    NavigationKind::Supertypes,
-                    NavigationKind::Declaration,
-                    NavigationKind::TypeDefinition,
-                ]
-                .into_iter()
-                .filter(|&kind| active && self.lsp_navigation_available(kind));
                 let mut menu = editor_menu(
                     (editable, editable || doc.can_format_large()),
                     !doc.selection.is_empty(),
@@ -345,7 +361,7 @@ impl App {
                     markdown,
                     doc.path.is_some(),
                     in_repo,
-                    navigation,
+                    self.editor_navigation(active),
                 );
                 let list = MenuEntry::Item(MenuCommand::ListBookmarks, true);
                 if active
@@ -355,18 +371,12 @@ impl App {
                     let toggle = MenuEntry::Item(MenuCommand::ToggleBreakpoint, true);
                     menu.insert(at + 1, toggle);
                 }
-                // 光标在链接上时第一项是「打开链接」；指向本地文件时附带路径复制、默认应用打开和定位项。
                 if let Some(link) = self.link_at_caret() {
-                    let mut top = vec![MenuEntry::Item(MenuCommand::OpenLink, true)];
-                    if let Some(path) = link
+                    let path = link
                         .url
                         .as_deref()
-                        .and_then(|url| self.resolve_link_path(url))
-                    {
-                        top.extend(self.local_file_link_menu(&path));
-                    }
-                    top.push(MenuEntry::Separator);
-                    menu.splice(0..0, top);
+                        .and_then(|url| self.resolve_link_path(url));
+                    menu.splice(0..0, self.open_link_menu(path.as_deref(), false));
                 }
                 let lsp = self.lsp_menu(*id, false);
                 if !lsp.is_empty() {
@@ -534,28 +544,12 @@ impl App {
                 }
                 menu
             }
-            MenuTarget::OutlineHeader => [
-                winc_config::OutlinePosition::Bottom,
-                winc_config::OutlinePosition::Right,
-            ]
-            .into_iter()
-            .map(|position| MenuEntry::Item(MenuCommand::MoveOutline(position), true))
-            .chain([
-                MenuEntry::Separator,
-                MenuEntry::Item(MenuCommand::ToggleOutline, true),
-            ])
-            .collect(),
-            MenuTarget::OpenEditorsHeader => [
-                winc_config::OutlinePosition::Bottom,
-                winc_config::OutlinePosition::Right,
-            ]
-            .into_iter()
-            .map(|position| MenuEntry::Item(MenuCommand::MoveOpenEditors(position), true))
-            .chain([
-                MenuEntry::Separator,
-                MenuEntry::Item(MenuCommand::ToggleOpenEditors, true),
-            ])
-            .collect(),
+            MenuTarget::OutlineHeader => {
+                sidebar_header_menu(MenuCommand::MoveOutline, MenuCommand::ToggleOutline)
+            }
+            MenuTarget::OpenEditorsHeader => {
+                sidebar_header_menu(MenuCommand::MoveOpenEditors, MenuCommand::ToggleOpenEditors)
+            }
             MenuTarget::SectionHeader => vec![MenuEntry::Item(MenuCommand::ToggleOutline, true)],
             // 块把手菜单：作用在被点击把手的那个单元上。
             MenuTarget::MarkdownBlock(element, _) => block_menu(self, *element),
@@ -589,7 +583,7 @@ impl App {
                     self.terminal.tabs.len() > 1,
                 ),
             ],
-            &MenuTarget::Terminal(_, block) => {
+            MenuTarget::Terminal(_, block, link) => {
                 let Some(tab) = self.terminal.tab() else {
                     return;
                 };
@@ -637,6 +631,10 @@ impl App {
                             MenuEntry::Item(MenuCommand::MoveTerminalToDock(!group.0), true),
                         );
                     }
+                }
+                if let Some(link) = link {
+                    let path = self.terminal_link_path(link);
+                    menu.splice(0..0, self.open_link_menu(path.as_deref(), true));
                 }
                 menu
             }
@@ -752,21 +750,7 @@ impl App {
                 let Some(doc) = self.editor.document(*id) else {
                     return;
                 };
-                // 十六进制视图没有文本，按文件的大小判断是不是大文件。
-                let large = doc.is_large()
-                    || (doc.hex.as_deref()).is_some_and(|v| v.size() > winc_editor::LARGE_FILE);
-                // 「Unicode 转义」只用于 `.properties` 文件。
-                let properties = (doc.path.as_deref())
-                    .and_then(std::path::Path::extension)
-                    .is_some_and(|e| e.eq_ignore_ascii_case("properties"));
-                let reopen = |encoding| {
-                    doc.path.is_some()
-                        && (!large || winc_editor::encoding::large_reopen_encoding(encoding))
-                };
-                let hex = doc.path.is_some() && doc.hex.is_none();
-                encoding_menu(properties, reopen, hex, |encoding| {
-                    doc.hex.is_none() && doc.encoding.writable() && doc.can_save_with(encoding)
-                })
+                encoding_menu(doc)
             }
             MenuTarget::Language(id) => {
                 let Some(doc) = self.editor.document(*id) else {
@@ -863,7 +847,11 @@ impl App {
                         items.push(MenuEntry::Item(MenuCommand::GitRollbackFile, true));
                         menu.splice(at..=at, items);
                     } else if !self.git.commit.staging() {
+                        let has_untracked = !self.untracked_in(root, paths).is_empty();
                         menu.insert(at, self.changelist_move_submenu(root));
+                        if has_untracked {
+                            menu.insert(at, MenuEntry::Item(MenuCommand::GitAddFile, true));
+                        }
                     } else if !multi {
                         let stage = self
                             .status_in(root, |s| {
@@ -931,15 +919,9 @@ impl App {
             MenuTarget::TabList => (0..self.editor.tab_count())
                 .map(|i| MenuEntry::Item(MenuCommand::ShowTab(i), true))
                 .collect(),
-            MenuTarget::TableSheets => {
-                self.active_table()
-                    .and_then(|v| v.table())
-                    .map_or_else(Vec::new, |t| {
-                        (0..t.sheets.len())
-                            .map(|i| MenuEntry::Item(MenuCommand::ShowTableSheet(i), true))
-                            .collect()
-                    })
-            }
+            MenuTarget::TableSheets => (0..self.table_sheet_count())
+                .map(|i| MenuEntry::Item(MenuCommand::ShowTableSheet(i), true))
+                .collect(),
             MenuTarget::Lsp(id) => self.lsp_menu(*id, true),
             MenuTarget::LspProblems => self.lsp_problem_menu(),
             MenuTarget::LspActions => self.lsp_action_menu(),
@@ -1408,8 +1390,14 @@ impl App {
             }
             _ => None,
         };
-        // 日期菜单和其余日志筛选面板一样在窗口内绘制。
-        let in_window = matches!(target, MenuTarget::MarkdownBlock(..) | MenuTarget::LogDate);
+        // 日期菜单和其余日志筛选面板一样在窗口内绘制。系统菜单不能预先选中一项，代码操作因此也在
+        // 窗口内绘制。
+        let in_window = matches!(
+            target,
+            MenuTarget::MarkdownBlock(..) | MenuTarget::LogDate | MenuTarget::LspActions
+        );
+        // 右键不一定移动焦点，菜单关闭后不能继续等待之前组合键的第二段。
+        self.cancel_chord();
         self.overlays.context_menu = Some(ContextMenu {
             providers,
             log_root,
@@ -1433,6 +1421,9 @@ impl App {
                 let mut popup = PopupMenu::new(rows, at, right_aligned);
                 popup.min_width = min_width;
                 popup.above = above;
+                if matches!(menu.target, MenuTarget::LspActions) {
+                    popup.select_first();
+                }
                 menu.popup = Some(popup);
             }
             self.update_cursor_icon();
@@ -1474,35 +1465,5 @@ impl App {
                 self.end_pane_hold_after_press();
             }
         }
-    }
-
-    /// 生成运行配置菜单项（按目录分组并以分隔线隔开，末尾附编辑/初始化入口），供下拉菜单与「⋯ → 运行」复用。
-    fn run_config_menu_entries(&self, edit_cmd: MenuCommand) -> Vec<MenuEntry> {
-        let mut entries = Vec::new();
-        for (i, entry) in self.run.list.iter().enumerate() {
-            if i > 0 && self.run.list[i - 1].folder != entry.folder {
-                entries.push(MenuEntry::Separator);
-            }
-            entries.push(MenuEntry::Item(MenuCommand::RunSelect(i), true));
-        }
-        entries.push(MenuEntry::Separator);
-        entries.push(MenuEntry::Item(edit_cmd, true));
-        entries
-    }
-
-    /// 生成终端可选 Shell 与 SSH 终端菜单项，供右键「+」与「⋯ → 选择 Shell」复用。
-    fn terminal_shell_menu_entries(&self) -> Vec<MenuEntry> {
-        let shells = self.terminal_menu_shells().len();
-        let mut entries: Vec<_> = (0..shells)
-            .filter(|_| shells > 1)
-            .map(|i| MenuEntry::Item(MenuCommand::NewTerminalShell(i), true))
-            .collect();
-        if self.remote_enabled() {
-            if !entries.is_empty() {
-                entries.push(MenuEntry::Separator);
-            }
-            entries.push(MenuEntry::Item(MenuCommand::NewSshTerminal, true));
-        }
-        entries
     }
 }

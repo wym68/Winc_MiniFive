@@ -3393,6 +3393,7 @@ name = "winc-core"
 version = "0.0.0"
 dependencies = [
  "ropey",
+ "unicode-bidi",
  "unicode-segmentation",
  "unicode-width",
  "winc-emoji",
@@ -3565,6 +3566,7 @@ dependencies = [
 name = "winc-typeset"
 version = "0.0.0"
 dependencies = [
+ "cpui-icons",
  "cpui-render",
  "icu_segmenter",
  "objc2-core-foundation",

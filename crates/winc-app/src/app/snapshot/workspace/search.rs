@@ -125,7 +125,10 @@ fn global_regex_replace_all_uses_the_same_groups_as_the_preview() {
     let expected = if cfg!(unix) { 3 } else { 2 };
     assert_eq!(app.panels.global.engine.total(), expected);
     let preview = app.panels.global.preview().unwrap();
-    assert_eq!(preview.apply("Hello World", 0..11), "World Hello");
+    assert_eq!(
+        preview.apply("Hello World", 0..11).as_deref(),
+        Some("World Hello")
+    );
 
     app.ask_replace_all();
     finish_search(&mut app);
@@ -192,6 +195,15 @@ fn global_search_finds_opens_and_replaces() {
     assert_eq!(app.panels.global.rows().len(), 3 + 7);
     app.on_mouse_down(MouseButton::Left);
     assert_eq!(app.panels.global.rows().len(), 3 + 8);
+
+    // 依次收起 src 和 Cargo.toml，即使目录里的文件仍记为展开，也应能一次展开全部匹配。
+    app.toggle_search_tree();
+    let expanded = app.panels.global.rows().to_vec();
+    app.fold_result_row(0, true, false);
+    app.fold_result_row(1, true, false);
+    app.toggle_all_results();
+    assert_eq!(app.panels.global.rows(), expanded);
+    app.toggle_search_tree();
 
     // 点击一处匹配：打开文件并选中该匹配，焦点仍在结果列表。
     let index = app

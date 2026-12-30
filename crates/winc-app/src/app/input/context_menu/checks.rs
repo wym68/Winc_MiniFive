@@ -36,7 +36,7 @@ impl App {
         {
             return Some(*selected == Some(i));
         }
-        if let (Some(MenuTarget::PageSelect(_, _, _, _, selected)), MenuCommand::PageOption(i)) =
+        if let (Some(MenuTarget::PageSelect(.., selected)), MenuCommand::PageOption(i)) =
             (target, command)
         {
             return selected.map(|selected| usize::from(selected) == i);
@@ -142,6 +142,9 @@ impl App {
         if command == MenuCommand::CommitStagingArea {
             return Some(self.git.commit.staging());
         }
+        if command == MenuCommand::CommitOtherStaged {
+            return Some(self.commit_together());
+        }
         if command == MenuCommand::CommitSignOff {
             return Some(self.commit_signs_off());
         }
@@ -221,7 +224,7 @@ impl App {
                             .get(i)
                             .is_some_and(|(e, _)| *e == doc.encoding.choice())
                 }
-                MenuCommand::ReopenHex => doc.hex.is_some(),
+                MenuCommand::ReopenHex => doc.hex.as_deref().is_some_and(|view| !view.paged()),
                 MenuCommand::UseLanguage(i) => (self.editor.languages().get(i))
                     .is_some_and(|l| std::ptr::eq(*l, doc.highlighter.language())),
                 MenuCommand::UsePlainText => doc.highlighter.language().id == "text",

@@ -36,6 +36,8 @@ pub(crate) struct EditorCaches {
         std::collections::HashMap<winc_editor::panes::PaneId, editor::sticky::StickyCache>,
     /// 已完成、待采用的大文件断行结果（见 [`App::poll_wraps`]）。
     pub(in crate::app) wraps: Arc<Mutex<Vec<(DocumentId, winc_editor::WrapResult)>>>,
+    /// 全文断行完成后要重新定位的匹配及跳转后的视口顶部。用户已滚动时保留新位置。
+    pub(in crate::app) wrap_match: Option<(find::RevealedMatch, f64)>,
     /// 与剪贴板、已保存的版本比较的后台结果（见 [`App::poll_compares`]）。
     pub(in crate::app) compares: editor::compare::Comparing,
     /// 缩略图的字形与各窗格的行位图，跨帧复用。
@@ -87,6 +89,12 @@ pub enum PromptKind {
     StashFiles { root: PathBuf, paths: Vec<PathBuf> },
     /// 分支的新名称；`old` 为当前名称。
     RenameBranch { old: String },
+    /// 代码框中符号的新名称。`doc` 为代码框所属的文档，`at` 为名字的起点，`old` 为当前名称。
+    RenameSymbol {
+        doc: DocumentId,
+        at: usize,
+        old: String,
+    },
     /// 新建自定义变更列表的名称；`move_paths` 非空时创建后立即将这些文件移入新列表。
     NewChangelist {
         root: PathBuf,
@@ -118,6 +126,7 @@ impl PromptKind {
             Self::Stash
                 | Self::StashFiles { .. }
                 | Self::RenameBranch { .. }
+                | Self::RenameSymbol { .. }
                 | Self::NewChangelist { .. }
                 | Self::RenameChangelist { .. }
         )
