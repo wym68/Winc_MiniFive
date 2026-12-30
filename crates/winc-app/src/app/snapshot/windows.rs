@@ -508,6 +508,7 @@ fn a_selected_theme_keeps_its_palette_while_its_file_is_broken_or_missing() {
     let [a, b] = [(); 2].map(|()| {
         let mut app = blank_app(true);
         app.store.config_path = Some(root.join("config.json"));
+        app.config.theme = Some(winc_config::ThemeChoice::Dark);
         app.config.dark_theme = Some("desk-dark".to_owned());
         app.config.light_theme = Some("desk-light".to_owned());
         app.reload_themes(Arc::clone(&themes));
